@@ -8,7 +8,7 @@ multi-table data and, for testing modes, a ground-truth manifest of what was inj
 
 ## Status
 
-Work in progress. Day 1: schema models.
+Work in progress. Day 2: dependency graph + column generators.
 
 ## Quick start
 
@@ -22,8 +22,8 @@ pytest
 ## Roadmap
 
 - [x] Schema models (tables, columns, relationships)
-- [ ] Dependency graph + generation order
-- [ ] Column generators (Faker en_IN)
+- [x] Dependency graph + generation order
+- [x] Column generators (Faker en_IN)
 - [ ] Quality layers (nulls, dirty, duplicates, outliers)
 - [ ] Exporters (CSV, JSON, Parquet)
 - [ ] CLI, purpose profiles, manifest
