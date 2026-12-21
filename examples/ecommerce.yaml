@@ -1,0 +1,42 @@
+name: ecommerce
+tables:
+  - name: customers
+    rows: 200
+    columns:
+      - {name: customer_id, type: uuid, primary_key: true}
+      - {name: full_name, type: string, generator: person_name}
+      - {name: email, type: string, generator: email, unique: true}
+      - {name: phone, type: string, generator: phone_in, nullable: true, null_pct: 5}
+      - {name: city, type: string, generator: city}
+      - {name: signup_date, type: date, params: {start: "2024-01-01", end: "2025-12-31"}}
+  - name: products
+    rows: 50
+    columns:
+      - {name: product_id, type: int, primary_key: true}
+      - {name: product_name, type: string, generator: word}
+      - {name: price, type: decimal, params: {min: 99, max: 9999}}
+      - name: category
+        type: enum
+        params: {values: [electronics, fashion, home, grocery]}
+  - name: orders
+    rows: 800
+    columns:
+      - {name: order_id, type: uuid, primary_key: true}
+      - {name: customer_id, type: uuid}
+      - {name: order_date, type: date, params: {start: "2026-01-01", end: "2026-12-31"}}
+      - name: status
+        type: enum
+        params:
+          values: [placed, shipped, delivered, cancelled]
+          weights: [10, 15, 70, 5]
+  - name: order_items
+    rows: 2400
+    columns:
+      - {name: item_id, type: int, primary_key: true}
+      - {name: order_id, type: uuid}
+      - {name: product_id, type: int}
+      - {name: quantity, type: int, params: {min: 1, max: 5}}
+relationships:
+  - {parent_table: customers, parent_column: customer_id, child_table: orders, child_column: customer_id, min_children: 0, max_children: 8}
+  - {parent_table: orders, parent_column: order_id, child_table: order_items, child_column: order_id, min_children: 1, max_children: 6}
+  - {parent_table: products, parent_column: product_id, child_table: order_items, child_column: product_id, min_children: 0, max_children: 100}
