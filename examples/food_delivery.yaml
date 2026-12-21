@@ -1,0 +1,25 @@
+name: food_delivery
+tables:
+  - name: customers
+    rows: 1000
+    columns:
+      - {name: customer_id, type: uuid, primary_key: true}
+      - {name: full_name, type: string, generator: person_name}
+      - {name: phone, type: string, generator: phone_in, nullable: true, null_pct: 5}
+      - {name: city, type: string, generator: city}
+  - name: orders
+    rows: 5000
+    columns:
+      - {name: order_id, type: uuid, primary_key: true}
+      - {name: customer_id, type: uuid}
+      - {name: order_amount, type: decimal, params: {min: 80, max: 2500}}
+      - name: order_status
+        type: enum
+        params: {values: [placed, delivered, cancelled]}
+relationships:
+  - parent_table: customers
+    parent_column: customer_id
+    child_table: orders
+    child_column: customer_id
+    min_children: 0
+    max_children: 10
