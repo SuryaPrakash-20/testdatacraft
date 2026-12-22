@@ -1,5 +1,7 @@
 # TestDataCraft (TDC)
 
+[![CI](https://github.com/SuryaPrakash-20/testdatacraft/actions/workflows/ci.yml/badge.svg)](https://github.com/SuryaPrakash-20/testdatacraft/actions/workflows/ci.yml)
+
 Purpose-driven test data generator for ETL / data pipeline testing.
 
 Pick *why* you need the data (demo, functional testing, pipeline testing, load testing)
@@ -8,7 +10,7 @@ multi-table data and, for testing modes, a ground-truth manifest of what was inj
 
 ## Status
 
-Work in progress. Day 5: exporters (CSV, JSON, JSONL, Parquet) + `tdc` command line.
+Work in progress. Day 6: Docker + GitHub Actions CI.
 
 ## Quick start
 
@@ -34,6 +36,34 @@ One file per table plus `manifest.json` (what was injected) is written to the ou
 Formats: `csv`, `json`, `jsonl`, `parquet` (needs `python -m pip install pyarrow`).
 Parquet is typed, so a column with mixed types (dirty data) is written as strings.
 
+## Docker
+
+```bash
+docker build -t testdatacraft .
+docker run --rm testdatacraft --version
+
+# bundled example schemas, output written to ./output
+docker run --rm -v "$PWD:/data" testdatacraft \
+  generate /opt/testdatacraft/examples/ecommerce.yaml --mode mixed --out /data/output
+
+# your own schema from the current folder
+docker run --rm -v "$PWD:/data" testdatacraft generate my_schema.yaml -f parquet
+```
+
+Or with compose: `docker compose run --rm tdc generate examples/ecommerce.yaml -m mixed`.
+On Linux add `--user "$(id -u):$(id -g)"` so output files belong to you.
+
+## Development
+
+```bash
+python -m pip install -e ".[dev]"
+ruff check .
+pytest --cov=testdatacraft --cov-report=term-missing
+```
+
+CI (`.github/workflows/ci.yml`) runs lint, the tests on Python 3.10, 3.12 and 3.14, and a
+Docker build + smoke test on every push and pull request.
+
 ## Quality modes
 
 | Mode | What happens |
@@ -54,5 +84,6 @@ Primary keys, parent keys and foreign keys are never corrupted, so joins keep wo
 - [x] Quality layers (nulls, dirty, duplicates, outliers) + ground-truth manifest
 - [x] Exporters (CSV, JSON, JSONL, Parquet)
 - [x] CLI (`tdc generate`, `tdc validate`)
+- [x] Docker image + CI (lint, tests on Python 3.10/3.12/3.14, Docker smoke test)
 - [ ] Purpose profiles
 - [ ] Schema drift pack, API, Streamlit UI
