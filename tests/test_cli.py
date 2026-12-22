@@ -128,3 +128,93 @@ def test_check_feasibility_too_many_rows():
         }
     )
     assert len(check_feasibility(schema)) == 1
+
+
+def test_profiles_command():
+    result = runner.invoke(app, ["profiles"])
+    assert result.exit_code == 0
+    for name in ("demo", "functional", "pipeline_testing", "load_testing"):
+        assert name in result.output
+
+
+def test_pipeline_testing_profile(tmp_path):
+    result = runner.invoke(app, ["generate", ECOM, "-p", "pipeline_testing", "-o", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert "profile: pipeline_testing" in result.output and "injected:" in result.output
+    manifest = json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["mode"] == "mixed" and manifest["events"]
+
+
+def test_demo_profile_is_clean_without_manifest(tmp_path):
+    result = runner.invoke(app, ["generate", ECOM, "--profile", "demo", "-o", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert not (tmp_path / "manifest.json").exists()
+    assert "injected:" not in result.output
+
+
+def test_explicit_options_override_profile(tmp_path):
+    result = runner.invoke(
+        app,
+        ["generate", ECOM, "-p", "pipeline_testing", "-m", "clean", "-f", "jsonl", "-o", str(tmp_path)],
+    )
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "orders.jsonl").exists()
+    assert json.loads((tmp_path / "manifest.json").read_text(encoding="utf-8"))["events"] == []
+    no_manifest = tmp_path / "nm"
+    runner.invoke(app, ["generate", ECOM, "-p", "pipeline_testing", "--no-manifest", "-o", str(no_manifest)])
+    assert not (no_manifest / "manifest.json").exists()
+
+
+def test_scale_option(tmp_path):
+    result = runner.invoke(app, ["generate", ECOM, "--scale", "2", "-o", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert "scale: x2" in result.output
+    lines = (tmp_path / "customers.csv").read_text(encoding="utf-8").splitlines()
+    assert len(lines) - 1 == 400
+
+
+def test_load_testing_profile_falls_back_to_csv_without_pyarrow(tmp_path, monkeypatch):
+    import testdatacraft.cli as cli
+
+    monkeypatch.setattr(cli, "find_spec", lambda name: None)
+    result = runner.invoke(
+        app, ["generate", ECOM, "-p", "load_testing", "--scale", "1", "-o", str(tmp_path)]
+    )
+    assert result.exit_code == 0, result.output
+    assert "falls back to csv" in result.output
+    assert (tmp_path / "orders.csv").exists()
+
+
+def test_unknown_profile(tmp_path):
+    result = runner.invoke(app, ["generate", ECOM, "-p", "nope", "-o", str(tmp_path)])
+    assert result.exit_code == 1 and "unknown profile" in result.output
+
+
+def test_drift_command(tmp_path):
+    result = runner.invoke(app, ["drift", ECOM, "-b", "3", "-o", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    for name in ("batch_001", "batch_002", "batch_003"):
+        assert (tmp_path / name / "customers.csv").exists()
+    assert "batch_002: 2 schema changes" in result.output
+    manifest = json.loads((tmp_path / "drift_manifest.json").read_text(encoding="utf-8"))
+    assert [b["batch"] for b in manifest["batches"]] == [1, 2, 3]
+
+
+def test_drift_ops_option_and_errors(tmp_path):
+    ok = runner.invoke(app, ["drift", ECOM, "--ops", "add,reorder", "-o", str(tmp_path)])
+    assert ok.exit_code == 0, ok.output
+    bad = runner.invoke(app, ["drift", ECOM, "--ops", "explode", "-o", str(tmp_path / "x")])
+    assert bad.exit_code == 1 and "unknown drift operation" in bad.output
+    zero = runner.invoke(app, ["drift", ECOM, "--batches", "0"])
+    assert zero.exit_code == 2
+
+
+def test_drift_same_seed_same_output(tmp_path):
+    for sub in ("a", "b"):
+        runner.invoke(app, ["drift", ECOM, "-s", "9", "-o", str(tmp_path / sub)])
+    assert (tmp_path / "a" / "drift_manifest.json").read_bytes() == (
+        tmp_path / "b" / "drift_manifest.json"
+    ).read_bytes()
+    assert (tmp_path / "a" / "batch_003" / "orders.csv").read_bytes() == (
+        tmp_path / "b" / "batch_003" / "orders.csv"
+    ).read_bytes()
