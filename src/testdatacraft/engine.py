@@ -199,3 +199,23 @@ def validate_data(schema: SchemaSpec, data: GeneratedData) -> list[str]:
         if too_many:
             problems.append(f"{label}: {too_many} parents have more than {rel.max_children} children")
     return problems
+
+
+def check_feasibility(schema: SchemaSpec) -> list[str]:
+    """Check the declared row counts against min/max_children without generating anything."""
+    problems: list[str] = []
+    for rel in schema.relationships:
+        parents = schema.table(rel.parent_table).rows
+        n = schema.table(rel.child_table).rows
+        label = f"{rel.parent_table} -> {rel.child_table}"
+        if n < parents * rel.min_children:
+            problems.append(
+                f"{label}: {rel.child_table} has {n} rows but {parents} parents need at least "
+                f"{rel.min_children} children each (need >= {parents * rel.min_children})"
+            )
+        if n > parents * rel.max_children:
+            problems.append(
+                f"{label}: {rel.child_table} has {n} rows but {parents} parents can have at most "
+                f"{rel.max_children} children each (max {parents * rel.max_children})"
+            )
+    return problems
