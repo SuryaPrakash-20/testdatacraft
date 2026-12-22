@@ -1,0 +1,10 @@
+# Usage:
+#   docker compose run --rm tdc validate examples/ecommerce.yaml
+#   docker compose run --rm tdc generate examples/ecommerce.yaml --mode mixed --out output
+services:
+  tdc:
+    build: .
+    image: testdatacraft:latest
+    working_dir: /data
+    volumes:
+      - ./:/data
