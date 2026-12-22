@@ -195,9 +195,13 @@ def validate_data(schema: SchemaSpec, data: GeneratedData) -> list[str]:
         too_few = sum(1 for p in parent_vals if counts.get(p, 0) < rel.min_children)
         too_many = sum(1 for p in parent_vals if counts.get(p, 0) > rel.max_children)
         if too_few:
-            problems.append(f"{label}: {too_few} parents have fewer than {rel.min_children} children")
+            problems.append(
+                f"{label}: {too_few} parents have fewer than {rel.min_children} children"
+            )
         if too_many:
-            problems.append(f"{label}: {too_many} parents have more than {rel.max_children} children")
+            problems.append(
+                f"{label}: {too_many} parents have more than {rel.max_children} children"
+            )
     return problems
 
 

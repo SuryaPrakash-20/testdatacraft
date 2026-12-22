@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from ..engine import GeneratedTable
-from .base import ExportOptions, Exporter, register_exporter
+from .base import Exporter, ExportOptions, register_exporter
 
 
 def csv_value(value: Any, null_repr: str) -> str:

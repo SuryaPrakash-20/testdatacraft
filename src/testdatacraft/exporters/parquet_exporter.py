@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from ..engine import GeneratedTable
-from .base import ExportOptions, Exporter, ExporterUnavailableError, register_exporter
+from .base import Exporter, ExporterUnavailableError, ExportOptions, register_exporter
 
 
 class ParquetExporter(Exporter):

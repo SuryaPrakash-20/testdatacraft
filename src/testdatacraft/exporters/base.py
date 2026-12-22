@@ -51,4 +51,6 @@ def get_exporter(name: str) -> Exporter:
     try:
         return EXPORTERS[name]
     except KeyError:
-        raise UnknownFormatError(f"unknown format '{name}'. available: {sorted(EXPORTERS)}") from None
+        raise UnknownFormatError(
+            f"unknown format '{name}'. available: {sorted(EXPORTERS)}"
+        ) from None

@@ -16,7 +16,10 @@ clean = generate(schema, seed=42)
 for mode in ("clean", "realistic", "mixed"):
     out, manifest = apply_quality(schema, clean, mode, seed=42)
     rows = sum(t.n_rows for t in out.values())
-    print(f"{mode:10} events={len(manifest.events):4}  duplicate_rows={len(manifest.duplicates):3}  total_rows={rows}")
+    print(
+        f"{mode:10} events={len(manifest.events):4}  "
+        f"duplicate_rows={len(manifest.duplicates):3}  total_rows={rows}"
+    )
 
 out, manifest = apply_quality(schema, clean, "mixed", seed=42)
 

@@ -10,8 +10,9 @@ import typer
 import yaml
 
 from . import __version__
-from .engine import GenerationError, check_feasibility, generate as generate_data
-from .exporters import ExportOptions, ExporterUnavailableError, export_dataset
+from .engine import GenerationError, check_feasibility
+from .engine import generate as generate_data
+from .exporters import ExporterUnavailableError, ExportOptions, export_dataset
 from .graph import CycleError, generation_order
 from .quality import apply_quality
 from .schema import load_schema
@@ -63,8 +64,8 @@ def generate(
     fmt: Annotated[Fmt, typer.Option("--format", "-f", help="Output file format.")] = Fmt.csv,
     seed: Annotated[int, typer.Option("--seed", "-s", help="Same seed = same data.")] = 42,
     out: Annotated[Path, typer.Option("--out", "-o", help="Output folder.")] = Path("output"),
-    delimiter: Annotated[str, typer.Option(help="CSV delimiter.")] = ",",
-    encoding: Annotated[str, typer.Option(help="File encoding, e.g. utf-8 or utf-8-sig.")] = "utf-8",
+    delimiter: Annotated[str, typer.Option(help="CSV delimiter (one character).")] = ",",
+    encoding: Annotated[str, typer.Option(help="File encoding: utf-8 or utf-8-sig.")] = "utf-8",
     null_as: Annotated[str, typer.Option(help="How nulls are written in CSV.")] = "",
     manifest: Annotated[
         bool, typer.Option("--manifest/--no-manifest", help="Write manifest.json.")

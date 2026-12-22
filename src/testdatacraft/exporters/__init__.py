@@ -7,8 +7,8 @@ from ..layers import Manifest
 from . import csv_exporter, json_exporter, parquet_exporter  # noqa: F401  (register formats)
 from .base import (
     EXPORTERS,
-    ExportOptions,
     ExporterUnavailableError,
+    ExportOptions,
     ExportResult,
     UnknownFormatError,
     get_exporter,

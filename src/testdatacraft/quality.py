@@ -32,7 +32,8 @@ class QualityMode(str, Enum):
 class QualityConfig(BaseModel):
     mode: QualityMode = QualityMode.CLEAN
     nulls: bool = False
-    default_null_pct: float = Field(default=0, ge=0, le=100)  # nullable columns with no own null_pct
+    # applies to nullable columns that have no null_pct of their own
+    default_null_pct: float = Field(default=0, ge=0, le=100)
     required_null_pct: float = Field(default=0, ge=0, le=100)  # nulls in NOT NULL columns
     dirty: bool = False
     default_dirty_pct: float = Field(default=0, ge=0, le=100)  # columns with no own dirty_pct
@@ -76,7 +77,9 @@ def apply_quality(
     cfg = config if isinstance(config, QualityConfig) else QualityConfig.preset(config)
     manifest = Manifest(seed=seed, mode=cfg.mode.value)
     tables = {name: {c: list(v) for c, v in gt.columns.items()} for name, gt in data.items()}
-    manifest.row_counts = {name: {"clean": gt.n_rows, "final": gt.n_rows} for name, gt in data.items()}
+    manifest.row_counts = {
+        name: {"clean": gt.n_rows, "final": gt.n_rows} for name, gt in data.items()
+    }
 
     lc = LayerContext(
         schema=schema,
