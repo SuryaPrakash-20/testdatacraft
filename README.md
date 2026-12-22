@@ -8,7 +8,7 @@ multi-table data and, for testing modes, a ground-truth manifest of what was inj
 
 ## Status
 
-Work in progress. Day 4: quality layers (nulls, dirty data, outliers, duplicates) + manifest.
+Work in progress. Day 5: exporters (CSV, JSON, JSONL, Parquet) + `tdc` command line.
 
 ## Quick start
 
@@ -20,6 +20,19 @@ pytest
 python examples/demo.py
 python examples/demo_quality.py
 ```
+
+## Command line
+
+```bash
+tdc validate examples/ecommerce.yaml
+tdc generate examples/ecommerce.yaml --mode mixed --format csv --seed 42 --out output
+tdc generate examples/ecommerce.yaml -m realistic -f jsonl
+tdc generate examples/ecommerce.yaml -f csv --delimiter "|" --encoding utf-8-sig --null-as NULL
+```
+
+One file per table plus `manifest.json` (what was injected) is written to the output folder.
+Formats: `csv`, `json`, `jsonl`, `parquet` (needs `python -m pip install pyarrow`).
+Parquet is typed, so a column with mixed types (dirty data) is written as strings.
 
 ## Quality modes
 
@@ -39,6 +52,7 @@ Primary keys, parent keys and foreign keys are never corrupted, so joins keep wo
 - [x] Column generators (Faker en_IN)
 - [x] Multi-table generation with valid foreign keys + integrity check
 - [x] Quality layers (nulls, dirty, duplicates, outliers) + ground-truth manifest
-- [ ] Exporters (CSV, JSON, Parquet)
-- [ ] CLI, purpose profiles
+- [x] Exporters (CSV, JSON, JSONL, Parquet)
+- [x] CLI (`tdc generate`, `tdc validate`)
+- [ ] Purpose profiles
 - [ ] Schema drift pack, API, Streamlit UI
