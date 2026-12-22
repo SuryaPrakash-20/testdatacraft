@@ -10,7 +10,7 @@ multi-table data and, for testing modes, a ground-truth manifest of what was inj
 
 ## Status
 
-Work in progress. Day 6: Docker + GitHub Actions CI.
+Work in progress. Day 7: purpose profiles + schema drift pack.
 
 ## Quick start
 
@@ -35,6 +35,45 @@ tdc generate examples/ecommerce.yaml -f csv --delimiter "|" --encoding utf-8-sig
 One file per table plus `manifest.json` (what was injected) is written to the output folder.
 Formats: `csv`, `json`, `jsonl`, `parquet` (needs `python -m pip install pyarrow`).
 Parquet is typed, so a column with mixed types (dirty data) is written as strings.
+
+## Purpose profiles
+
+Pick *why* you need the data. Anything you pass explicitly (`--mode`, `--format`, `--scale`,
+`--no-manifest`) overrides the profile.
+
+| Profile | Quality | Rows | Format | Manifest | For |
+|---|---|---|---|---|---|
+| `demo` | clean | x1 | csv | no | demos, dashboards |
+| `functional` | clean | x1 | csv | no | happy-path functional tests |
+| `pipeline_testing` | mixed | x1 | csv | yes | ETL / ingestion pipeline tests |
+| `load_testing` | clean | x100 | parquet (csv if pyarrow is missing) | no | volume / performance tests |
+
+```bash
+tdc profiles
+tdc generate examples/ecommerce.yaml --profile pipeline_testing
+tdc generate examples/ecommerce.yaml --profile load_testing --scale 20
+```
+
+`--scale` multiplies every table's row count and keeps parent/child cardinality satisfiable.
+
+## Schema drift
+
+`tdc drift` writes several batches of the same dataset where the schema changes from batch to
+batch: columns added (at a random position), dropped, renamed, retyped (int to text, date to
+epoch, bool to yes/no, ...) and reordered. Changes are cumulative, keys are never touched, and
+`drift_manifest.json` records every change plus the expected schema of each batch.
+
+```bash
+tdc drift examples/ecommerce.yaml --batches 4 --out output
+tdc drift examples/ecommerce.yaml --ops add,rename --ops-per-batch 3 --format jsonl
+```
+
+```
+output/
+  batch_001/  customers.csv ...   (baseline schema)
+  batch_002/  ...                 (+ changes listed in drift_manifest.json)
+  drift_manifest.json
+```
 
 ## Docker
 
@@ -85,5 +124,6 @@ Primary keys, parent keys and foreign keys are never corrupted, so joins keep wo
 - [x] Exporters (CSV, JSON, JSONL, Parquet)
 - [x] CLI (`tdc generate`, `tdc validate`)
 - [x] Docker image + CI (lint, tests on Python 3.10/3.12/3.14, Docker smoke test)
-- [ ] Purpose profiles
-- [ ] Schema drift pack, API, Streamlit UI
+- [x] Purpose profiles (`--profile`, `--scale`)
+- [x] Schema drift pack (`tdc drift`)
+- [ ] API, Streamlit UI
