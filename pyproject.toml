@@ -8,6 +8,17 @@ version = "0.1.0"
 description = "Purpose-driven test data generator for ETL / data pipeline testing"
 readme = "README.md"
 requires-python = ">=3.10"
+keywords = ["test-data", "synthetic-data", "etl", "data-engineering", "data-quality", "schema-drift"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Testing",
+]
 dependencies = [
     "pydantic>=2.5",
     "pyyaml>=6.0",
@@ -19,6 +30,10 @@ dependencies = [
 dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.4"]
 parquet = ["pyarrow>=15"]
 ui = ["streamlit>=1.35"]
+
+[project.urls]
+Homepage = "https://github.com/SuryaPrakash-20/testdatacraft"
+Issues = "https://github.com/SuryaPrakash-20/testdatacraft/issues"
 
 [project.scripts]
 tdc = "testdatacraft.cli:app"

@@ -1,180 +1,235 @@
-# TestDataCraft (TDC)
+# TestDataCraft
 
 [![CI](https://github.com/SuryaPrakash-20/testdatacraft/actions/workflows/ci.yml/badge.svg)](https://github.com/SuryaPrakash-20/testdatacraft/actions/workflows/ci.yml)
 
-Purpose-driven test data generator for ETL / data pipeline testing.
+Test data for ETL and data ingestion pipelines, generated for a **purpose**: clean data for a
+demo, dirty data for a pipeline test, a pile of rows for a load test, or a schema that changes
+batch after batch. It generates **multi-table data with valid foreign keys**, can break it on
+purpose, and writes a **manifest of exactly what it broke**, so a pipeline's output can be
+checked against ground truth.
 
-Pick *why* you need the data (demo, functional testing, pipeline testing, load testing)
-and *how clean* it should be (clean, realistic, mixed). TestDataCraft generates matching
-multi-table data and, for testing modes, a ground-truth manifest of what was injected.
+## Why
 
-## Status
+Faker gives you values and tools like Mockaroo give you a table. Testing a pipeline needs more:
+related tables that join, the same bad data every run, and a way to know whether the pipeline
+handled the 40 null phone numbers and the 3 duplicate rows that were injected.
 
-Work in progress. Day 9: web app (Streamlit).
+- **Related tables.** Parents first, foreign keys always valid, with min/max children per parent.
+- **Purpose-driven.** Profiles (`demo`, `functional`, `pipeline_testing`, `load_testing`) pick the
+  quality mode, volume, format and manifest for you.
+- **Dirty on purpose, with ground truth.** Nulls, wrong formats, mixed types in one column,
+  outliers and duplicate rows, every one recorded in `manifest.json`.
+- **Schema drift.** Batches where columns are added, dropped, renamed, retyped and reordered.
+- **Reproducible.** Same seed, same data, byte for byte.
+- **No schema to write.** Seven domain templates, or infer a schema from sample CSVs.
 
 ## Quick start
 
 ```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -e ".[dev]"
-pytest
-python examples/demo.py
-python examples/demo_quality.py
+git clone https://github.com/SuryaPrakash-20/testdatacraft.git
+cd testdatacraft
+python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\Activate.ps1
+python -m pip install -e ".[dev]"
+
+tdc generate hospital --profile pipeline_testing
 ```
+
+That writes one CSV per table plus `manifest.json` to `./output`. Python 3.10 or newer.
+Optional extras: `.[parquet]` for Parquet files, `.[ui]` for the web app.
+
+## How it works
+
+```mermaid
+flowchart LR
+    S["Schema<br/>template, YAML or inferred from CSV"] --> G["Dependency graph<br/>parents first"]
+    G --> C["Column generators<br/>seeded per column"]
+    C --> F["Foreign keys<br/>min and max children"]
+    F --> Q["Quality layers<br/>outliers, dirty, nulls, duplicates"]
+    Q --> E["Exporters<br/>CSV, JSON, JSONL, Parquet"]
+    Q --> M["Manifest<br/>ground truth"]
+    F --> D["Schema drift<br/>add, drop, rename, retype, reorder"]
+    D --> E
+```
+
+1. The schema says which tables, columns, generators and relationships exist.
+2. Tables are generated parents first. Each column has its own seed, so editing one column
+   never reshuffles another.
+3. Foreign keys are assigned from the parent's real keys, so every child row has a parent and
+   every parent has between `min_children` and `max_children` children.
+4. Quality layers corrupt a copy of the clean data and record every change.
+   Primary keys, parent keys and foreign keys are never touched, so joins keep working.
+5. Exporters write one file per table.
 
 ## Command line
 
 ```bash
-tdc validate examples/ecommerce.yaml
-tdc generate examples/ecommerce.yaml --mode mixed --format csv --seed 42 --out output
-tdc generate examples/ecommerce.yaml -m realistic -f jsonl
-tdc generate examples/ecommerce.yaml -f csv --delimiter "|" --encoding utf-8-sig --null-as NULL
+tdc templates                                          # list the built-in schemas
+tdc generate hospital --profile pipeline_testing       # data + manifest.json
+tdc generate hospital --profile demo --format jsonl
+tdc generate my_schema.yaml --mode mixed --seed 7 --out out
+tdc validate my_schema.yaml                            # check a schema without generating
+tdc drift banking --batches 4                          # schema drift batches
+tdc infer customers.csv orders.csv -o schema.yaml      # guess a schema from samples
+tdc init hospital -o hospital.yaml                     # copy a template to edit
+tdc profiles                                           # list purpose profiles
+tdc ui                                                 # web app
 ```
 
-One file per table plus `manifest.json` (what was injected) is written to the output folder.
-Formats: `csv`, `json`, `jsonl`, `parquet` (needs `python -m pip install pyarrow`).
-Parquet is typed, so a column with mixed types (dirty data) is written as strings.
+Anywhere a schema file is expected you can also give a template name.
 
-## Web app
-
-```bash
-python -m pip install -e ".[ui]"     # or: python -m pip install streamlit
-tdc ui
-```
-
-Pick a template (or upload a schema YAML, or upload sample CSVs and let the schema be inferred),
-choose a purpose profile and quality mode, edit columns and row counts in a table, then
-generate. You get a preview of every table, the manifest of injected problems, a zip of all
-files in the chosen format, and a tab for schema drift batches. The schema you edited can be
-downloaded as YAML and reused with the `tdc` command.
-
-## Domain templates (no schema file needed)
-
-Seven ready-made multi-table schemas: `ecommerce`, `food_delivery`, `hospital`, `banking`, `hr`,
-`education`, `logistics`. Use the name wherever a schema file is expected.
-
-```bash
-tdc templates
-tdc generate hospital --profile pipeline_testing
-tdc drift banking --batches 4
-tdc init hospital -o hospital.yaml        # copy a template, then edit it
-```
-
-Indian-context generators are included (`phone_in`, `pincode`, `upi_id`, `pan_number`,
-`ifsc_code`, `account_number`, `vehicle_number`, ...). Identifiers are format-only test values,
-not real people or accounts.
-
-## Schema inference
-
-Don't want to write a schema by hand? Let TestDataCraft guess one, review it, then generate.
-
-```bash
-# from a sample of your real data (one CSV per table)
-tdc infer customers.csv orders.csv -o schema.yaml
-
-# or from column names only
-tdc infer -t "customers=customer_id,full_name,email,city" \
-          -t "orders=order_id,customer_id,order_date,total_amount" -o schema.yaml
-
-tdc generate schema.yaml --profile pipeline_testing
-```
-
-It is rule based (no AI): column names pick generators (`email`, `phone`, `*_status` ...),
-sample values decide types, ranges, enums with weights and null rates, and keys are found by
-naming convention (`customer_id` in `orders` links to `customers`). The summary it prints and
-the YAML it writes are a starting point to edit. Sample CSV files are only read locally.
-
-## Purpose profiles
-
-Pick *why* you need the data. Anything you pass explicitly (`--mode`, `--format`, `--scale`,
-`--no-manifest`) overrides the profile.
+### Purpose profiles
 
 | Profile | Quality | Rows | Format | Manifest | For |
 |---|---|---|---|---|---|
 | `demo` | clean | x1 | csv | no | demos, dashboards |
 | `functional` | clean | x1 | csv | no | happy-path functional tests |
-| `pipeline_testing` | mixed | x1 | csv | yes | ETL / ingestion pipeline tests |
-| `load_testing` | clean | x100 | parquet (csv if pyarrow is missing) | no | volume / performance tests |
+| `pipeline_testing` | mixed | x1 | csv | yes | ETL and ingestion pipeline tests |
+| `load_testing` | clean | x100 | parquet (csv without pyarrow) | no | volume tests |
 
-```bash
-tdc profiles
-tdc generate examples/ecommerce.yaml --profile pipeline_testing
-tdc generate examples/ecommerce.yaml --profile load_testing --scale 20
-```
+Anything you pass explicitly (`--mode`, `--format`, `--scale`, `--no-manifest`) overrides the profile.
 
-`--scale` multiplies every table's row count and keeps parent/child cardinality satisfiable.
-
-## Schema drift
-
-`tdc drift` writes several batches of the same dataset where the schema changes from batch to
-batch: columns added (at a random position), dropped, renamed, retyped (int to text, date to
-epoch, bool to yes/no, ...) and reordered. Changes are cumulative, keys are never touched, and
-`drift_manifest.json` records every change plus the expected schema of each batch.
-
-```bash
-tdc drift examples/ecommerce.yaml --batches 4 --out output
-tdc drift examples/ecommerce.yaml --ops add,rename --ops-per-batch 3 --format jsonl
-```
-
-```
-output/
-  batch_001/  customers.csv ...   (baseline schema)
-  batch_002/  ...                 (+ changes listed in drift_manifest.json)
-  drift_manifest.json
-```
-
-## Docker
-
-```bash
-docker build -t testdatacraft .
-docker run --rm testdatacraft --version
-
-# bundled example schemas, output written to ./output
-docker run --rm -v "$PWD:/data" testdatacraft \
-  generate /opt/testdatacraft/examples/ecommerce.yaml --mode mixed --out /data/output
-
-# your own schema from the current folder
-docker run --rm -v "$PWD:/data" testdatacraft generate my_schema.yaml -f parquet
-```
-
-Or with compose: `docker compose run --rm tdc generate examples/ecommerce.yaml -m mixed`.
-On Linux add `--user "$(id -u):$(id -g)"` so output files belong to you.
-
-## Development
-
-```bash
-python -m pip install -e ".[dev]"
-ruff check .
-pytest --cov=testdatacraft --cov-report=term-missing
-```
-
-CI (`.github/workflows/ci.yml`) runs lint, the tests on Python 3.10, 3.12 and 3.14, and a
-Docker build + smoke test on every push and pull request.
-
-## Quality modes
+### Quality modes
 
 | Mode | What happens |
 |---|---|
 | `clean` | Fully valid data. Nothing is broken. |
-| `realistic` | Only the nulls declared in the schema (`nullable` + `null_pct`). |
-| `mixed` | Nulls, dirty formats / mixed types, outliers and duplicate rows, plus a manifest of every change. |
-| `custom` | Your own `QualityConfig`. |
+| `realistic` | Only the nulls declared in the schema (`nullable` and `null_pct`). |
+| `mixed` | Nulls, dirty values, outliers and duplicate rows, plus a manifest of every change. |
 
-Primary keys, parent keys and foreign keys are never corrupted, so joins keep working.
+Dirty values are typed to the column: a phone loses its country code, a date becomes
+`31/01/2026`, an int becomes the text `"7"`, a flag becomes `"yes"`. A column can therefore hold
+mixed types, which is exactly what breaks pipelines.
 
-## Roadmap
+### Schema drift
 
-- [x] Schema models (tables, columns, relationships)
-- [x] Dependency graph + generation order
-- [x] Column generators (Faker en_IN)
-- [x] Multi-table generation with valid foreign keys + integrity check
-- [x] Quality layers (nulls, dirty, duplicates, outliers) + ground-truth manifest
-- [x] Exporters (CSV, JSON, JSONL, Parquet)
-- [x] CLI (`tdc generate`, `tdc validate`)
-- [x] Docker image + CI (lint, tests on Python 3.10/3.12/3.14, Docker smoke test)
-- [x] Purpose profiles (`--profile`, `--scale`)
-- [x] Schema drift pack (`tdc drift`)
-- [x] Domain templates (7) + schema inference from column names or sample CSVs
-- [x] Web app (`tdc ui`)
-- [ ] REST API
+`tdc drift` writes `batch_001/`, `batch_002/`, ... Changes are cumulative and
+`drift_manifest.json` lists every change plus the expected schema of each batch.
+Reordered columns catch pipelines that read CSVs by position.
+
+```bash
+tdc drift banking --batches 4 --ops add,rename,type --ops-per-batch 3
+```
+
+### Schema inference
+
+```bash
+tdc infer -t "customers=customer_id,full_name,email,city" \
+          -t "orders=order_id,customer_id,order_date,total_amount" -o schema.yaml
+```
+
+Rule based, no AI: column names pick generators, sample values decide types, ranges, enums and
+null rates, and keys are found by naming (`orders.customer_id` links to `customers`). It prints
+what it guessed and writes YAML for you to review. Sample files are only read locally.
+
+### Web app and Docker
+
+```bash
+python -m pip install -e ".[ui]"
+tdc ui
+```
+
+```bash
+docker build -t testdatacraft .
+docker run --rm -v "$PWD:/data" testdatacraft generate hospital --profile pipeline_testing --out /data/output
+```
+
+## Use it in a pipeline test
+
+```python
+from testdatacraft import apply_quality, generate, templates
+
+schema = templates.load_template("hospital")
+clean = generate(schema, seed=42)                              # valid, joinable data
+data, manifest = apply_quality(schema, clean, "mixed", seed=42)
+
+rows = schema.table("patients").rows
+injected = manifest.count(table="patients", column="phone", layer="null")
+present = sum(v is None for v in data["patients"].columns["phone"][:rows])
+assert injected == present                       # the manifest is the ground truth
+
+print(manifest.summary()["patients"]["columns"]["phone"])
+```
+
+Feed the exported files to your pipeline, then assert that its output accounts for every
+change in `manifest.json` (nulls handled, duplicates removed, bad formats quarantined).
+
+Real output of `mixed` mode on the `hospital` template (seed 42):
+
+```
+patients[107].age         outlier/extreme_high   23 -> 3800
+patients[195].age         outlier/negative       33 -> -34
+patients[79].full_name    dirty/na_text          'Damini Wali' -> 'N/A'
+patients[185].full_name   dirty/padded           'Aryan Nadig' -> '  Aryan Nadig '
+patients[18].full_name    dirty/lower            'Megha Parsa' -> 'megha parsa'
+```
+
+## Performance
+
+`python benchmarks/run_benchmarks.py` on the `ecommerce` template (4 tables, seed 42), measured
+on a small 4-vCPU Linux machine with Python 3.12. Yours will differ.
+
+| Scale | Rows | Generate | Mixed layers | Write CSV | Write JSONL | Peak memory |
+|---|---|---|---|---|---|---|
+| x1 | 3,450 | 0.04 s | 0.02 s | 0.01 s | 0.01 s | 36 MB |
+| x10 | 34,500 | 0.13 s | 0.04 s | 0.08 s | 0.13 s | 46 MB |
+| x100 | 345,000 | 1.37 s | 0.19 s | 0.76 s | 1.28 s | 145 MB |
+
+## Project layout
+
+```
+src/testdatacraft/
+  schema/       schema models and YAML loader
+  graph.py      table dependency order, cycle detection
+  generators/   seeded column generators (registry, Indian-context generators)
+  engine.py     multi-table generation, foreign keys, integrity check
+  layers/       nulls, dirty values, outliers, duplicates, manifest
+  quality.py    quality modes
+  exporters/    csv, json, jsonl, parquet
+  profiles.py   purpose profiles and row scaling
+  drift.py      schema drift batches
+  templates/    seven domain schemas
+  infer.py      schema inference from names and sample CSVs
+  service.py    UI-independent helpers      webapp.py   Streamlit app
+  cli.py        the tdc command
+tests/          pytest suite (all CLI commands, every template, determinism, invariants)
+benchmarks/     speed measurement script
+```
+
+## Design decisions
+
+- **Clean first, then break on purpose.** One engine produces valid data; quality layers
+  corrupt a copy. Demo data and pipeline-test data come from the same code path.
+- **Keys are sacred.** Corrupting a key makes a join fail for the wrong reason, so keys are
+  protected in every mode. Orphan-row scenarios are a future, explicit option.
+- **Per-column seeds.** Seeds derive from (seed, table, column), so a schema edit only changes
+  the data of the columns you touched.
+- **Exact cardinality.** Children are assigned by sampling without replacement, which satisfies
+  min and max children exactly instead of hoping a random draw does.
+- **The manifest is tested against the data.** Tests assert that its counts match what is
+  really in the generated tables.
+- **Parquet is typed, dirty data is not.** A mixed-type column is written as strings, with a
+  warning, rather than failing.
+- **Inference is rules, not AI.** Output is deterministic and reviewable, and nothing is sent
+  anywhere.
+
+## Limitations
+
+- Everything is generated in memory: hundreds of thousands of rows are comfortable, tens of
+  millions are not. The web app refuses more than 1,000,000 rows.
+- Self-referencing tables (a manager column pointing at the same table) are not supported yet.
+- Many-to-many relationships are modelled with a link table.
+- No cross-table business rules (for example order total equals the sum of its items).
+- Schema drift batches are clean data; quality modes and drift are not combined yet.
+- Inference is a heuristic starting point. Columns named `col1` or `x` fall back to plain text.
+- Generators are tuned for Indian-context data (names, phones, pincodes, UPI, IFSC, PAN format).
+  Identifiers are format-only test values, never real people or accounts.
+
+## Development
+
+```bash
+python -m pip install -e ".[dev,ui]"
+ruff check .
+pytest --cov=testdatacraft --cov-report=term-missing
+```
+
+CI runs lint, the tests on Python 3.10, 3.12 and 3.14, and a Docker build with a smoke test.
