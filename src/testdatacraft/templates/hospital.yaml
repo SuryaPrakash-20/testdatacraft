@@ -1,0 +1,52 @@
+name: hospital
+description: Hospital with patients, doctors, appointments and billing.
+tables:
+  - name: patients
+    rows: 300
+    columns:
+      - {name: patient_id, type: uuid, primary_key: true}
+      - {name: full_name, type: string, generator: person_name}
+      - {name: age, type: int, params: {min: 1, max: 95}}
+      - name: blood_group
+        type: enum
+        params: {values: [A+, A-, B+, B-, O+, O-, AB+, AB-], weights: [28, 3, 30, 3, 28, 3, 4, 1]}
+      - {name: phone, type: string, generator: phone_in, nullable: true, null_pct: 4}
+      - {name: city, type: string, generator: city}
+      - {name: registered_on, type: date, params: {start: "2020-01-01", end: "2026-12-31"}}
+  - name: doctors
+    rows: 25
+    columns:
+      - {name: doctor_id, type: uuid, primary_key: true}
+      - {name: full_name, type: string, generator: person_name}
+      - name: department
+        type: enum
+        params: {values: [cardiology, orthopedics, pediatrics, general_medicine, dermatology, neurology]}
+      - {name: consultation_fee, type: decimal, params: {min: 300, max: 1500}}
+      - {name: phone, type: string, generator: phone_in}
+  - name: appointments
+    rows: 900
+    columns:
+      - {name: appointment_id, type: uuid, primary_key: true}
+      - {name: patient_id, type: uuid}
+      - {name: doctor_id, type: uuid}
+      - {name: appointment_date, type: date, params: {start: "2026-01-01", end: "2026-12-31"}}
+      - name: appointment_status
+        type: enum
+        params: {values: [scheduled, completed, cancelled, no_show], weights: [15, 65, 12, 8]}
+      - {name: notes, type: string, generator: sentence, nullable: true, null_pct: 20}
+  - name: billing
+    rows: 700
+    columns:
+      - {name: bill_id, type: uuid, primary_key: true}
+      - {name: appointment_id, type: uuid}
+      - {name: amount, type: decimal, params: {min: 300, max: 8000}}
+      - name: payment_status
+        type: enum
+        params: {values: [paid, pending, failed, refunded], weights: [80, 10, 6, 4]}
+      - name: payment_method
+        type: enum
+        params: {values: [upi, card, cash, insurance], weights: [45, 20, 20, 15]}
+relationships:
+  - {parent_table: patients, parent_column: patient_id, child_table: appointments, child_column: patient_id, min_children: 0, max_children: 8}
+  - {parent_table: doctors, parent_column: doctor_id, child_table: appointments, child_column: doctor_id, min_children: 0, max_children: 80}
+  - {parent_table: appointments, parent_column: appointment_id, child_table: billing, child_column: appointment_id, min_children: 0, max_children: 1}

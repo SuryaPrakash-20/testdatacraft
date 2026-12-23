@@ -1,0 +1,37 @@
+name: education
+description: College with students, courses and enrollments.
+tables:
+  - name: students
+    rows: 250
+    columns:
+      - {name: student_id, type: uuid, primary_key: true}
+      - {name: full_name, type: string, generator: person_name}
+      - {name: email, type: string, generator: email, unique: true}
+      - {name: phone, type: string, generator: phone_in, nullable: true, null_pct: 5}
+      - {name: city, type: string, generator: city}
+      - {name: dob, type: date, params: {start: "2000-01-01", end: "2008-12-31"}}
+      - {name: enrollment_year, type: int, params: {min: 2020, max: 2026}}
+  - name: courses
+    rows: 20
+    columns:
+      - {name: course_id, type: int, primary_key: true}
+      - {name: course_name, type: string, generator: word}
+      - {name: credits, type: int, params: {min: 1, max: 5}}
+      - {name: fee, type: decimal, params: {min: 5000, max: 80000}}
+      - name: level
+        type: enum
+        params: {values: [beginner, intermediate, advanced], weights: [40, 40, 20]}
+  - name: enrollments
+    rows: 900
+    columns:
+      - {name: enrollment_id, type: uuid, primary_key: true}
+      - {name: student_id, type: uuid}
+      - {name: course_id, type: int}
+      - {name: enrolled_on, type: date, params: {start: "2025-06-01", end: "2026-12-31"}}
+      - name: status
+        type: enum
+        params: {values: [active, completed, dropped], weights: [45, 45, 10]}
+      - {name: score, type: int, params: {min: 0, max: 100}, nullable: true, null_pct: 25}
+relationships:
+  - {parent_table: students, parent_column: student_id, child_table: enrollments, child_column: student_id, min_children: 0, max_children: 8}
+  - {parent_table: courses, parent_column: course_id, child_table: enrollments, child_column: course_id, min_children: 0, max_children: 100}

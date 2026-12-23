@@ -1,0 +1,46 @@
+name: hr
+description: HR system with departments, employees, attendance and payroll.
+tables:
+  - name: departments
+    rows: 8
+    columns:
+      - {name: department_id, type: int, primary_key: true}
+      - {name: department_name, type: string, generator: word}
+      - {name: location, type: string, generator: city}
+  - name: employees
+    rows: 150
+    columns:
+      - {name: employee_id, type: int, primary_key: true}
+      - {name: department_id, type: int}
+      - {name: full_name, type: string, generator: person_name}
+      - {name: email, type: string, generator: email, unique: true}
+      - {name: phone, type: string, generator: phone_in}
+      - {name: job_title, type: string, generator: job_title}
+      - {name: salary, type: decimal, params: {min: 20000, max: 250000}}
+      - {name: hire_date, type: date, params: {start: "2012-01-01", end: "2026-12-31"}}
+      - {name: is_active, type: bool, params: {p_true: 0.93}}
+  - name: attendance
+    rows: 3000
+    columns:
+      - {name: attendance_id, type: int, primary_key: true}
+      - {name: employee_id, type: int}
+      - {name: work_date, type: date, params: {start: "2026-01-01", end: "2026-12-31"}}
+      - name: status
+        type: enum
+        params: {values: [present, absent, leave, wfh], weights: [75, 5, 8, 12]}
+      - {name: hours_worked, type: decimal, params: {min: 0, max: 10, places: 1}}
+  - name: payroll
+    rows: 900
+    columns:
+      - {name: payroll_id, type: int, primary_key: true}
+      - {name: employee_id, type: int}
+      - {name: pay_date, type: date, params: {start: "2026-01-01", end: "2026-12-31"}}
+      - {name: gross_pay, type: decimal, params: {min: 20000, max: 250000}}
+      - {name: deductions, type: decimal, params: {min: 0, max: 30000}}
+      - name: status
+        type: enum
+        params: {values: [paid, pending], weights: [92, 8]}
+relationships:
+  - {parent_table: departments, parent_column: department_id, child_table: employees, child_column: department_id, min_children: 5, max_children: 40}
+  - {parent_table: employees, parent_column: employee_id, child_table: attendance, child_column: employee_id, min_children: 0, max_children: 40}
+  - {parent_table: employees, parent_column: employee_id, child_table: payroll, child_column: employee_id, min_children: 0, max_children: 12}

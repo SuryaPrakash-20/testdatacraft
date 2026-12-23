@@ -1,0 +1,61 @@
+name: banking
+description: Retail bank with customers, accounts, transactions and loans (test data only, no real identifiers).
+tables:
+  - name: customers
+    rows: 200
+    columns:
+      - {name: customer_id, type: uuid, primary_key: true}
+      - {name: full_name, type: string, generator: person_name}
+      - {name: email, type: string, generator: email, unique: true}
+      - {name: phone, type: string, generator: phone_in}
+      - {name: city, type: string, generator: city}
+      - {name: pan_number, type: string, generator: pan_number}
+      - {name: kyc_verified, type: bool, params: {p_true: 0.92}}
+      - {name: joined_on, type: date, params: {start: "2015-01-01", end: "2026-12-31"}}
+  - name: accounts
+    rows: 320
+    columns:
+      - {name: account_id, type: uuid, primary_key: true}
+      - {name: customer_id, type: uuid}
+      - {name: account_number, type: string, generator: account_number, unique: true}
+      - {name: ifsc_code, type: string, generator: ifsc_code}
+      - name: account_type
+        type: enum
+        params: {values: [savings, current, salary], weights: [70, 10, 20]}
+      - {name: balance, type: decimal, params: {min: 0, max: 500000}}
+      - name: status
+        type: enum
+        params: {values: [active, dormant, closed], weights: [88, 8, 4]}
+      - {name: opened_on, type: date, params: {start: "2015-01-01", end: "2026-12-31"}}
+  - name: transactions
+    rows: 4000
+    columns:
+      - {name: txn_id, type: uuid, primary_key: true}
+      - {name: account_id, type: uuid}
+      - {name: txn_time, type: datetime, params: {start: "2026-01-01T00:00:00", end: "2026-12-31T23:59:59"}}
+      - {name: amount, type: decimal, params: {min: 10, max: 50000}}
+      - name: txn_type
+        type: enum
+        params: {values: [credit, debit], weights: [40, 60]}
+      - name: channel
+        type: enum
+        params: {values: [upi, atm, netbanking, branch, card], weights: [50, 10, 15, 5, 20]}
+      - {name: upi_id, type: string, generator: upi_id, nullable: true, null_pct: 50}
+      - name: status
+        type: enum
+        params: {values: [success, failed, pending], weights: [94, 4, 2]}
+  - name: loans
+    rows: 80
+    columns:
+      - {name: loan_id, type: uuid, primary_key: true}
+      - {name: customer_id, type: uuid}
+      - {name: principal, type: decimal, params: {min: 50000, max: 5000000}}
+      - {name: interest_rate, type: decimal, params: {min: 7, max: 16, places: 2}}
+      - {name: tenure_months, type: int, params: {min: 12, max: 240}}
+      - name: status
+        type: enum
+        params: {values: [active, closed, defaulted], weights: [70, 25, 5]}
+relationships:
+  - {parent_table: customers, parent_column: customer_id, child_table: accounts, child_column: customer_id, min_children: 1, max_children: 4}
+  - {parent_table: accounts, parent_column: account_id, child_table: transactions, child_column: account_id, min_children: 0, max_children: 40}
+  - {parent_table: customers, parent_column: customer_id, child_table: loans, child_column: customer_id, min_children: 0, max_children: 3}

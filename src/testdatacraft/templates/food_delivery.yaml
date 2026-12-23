@@ -1,0 +1,50 @@
+name: food_delivery
+description: Food delivery app with customers, restaurants, delivery partners and orders.
+tables:
+  - name: customers
+    rows: 200
+    columns:
+      - {name: customer_id, type: uuid, primary_key: true}
+      - {name: full_name, type: string, generator: person_name}
+      - {name: email, type: string, generator: email, unique: true}
+      - {name: phone, type: string, generator: phone_in, nullable: true, null_pct: 3}
+      - {name: city, type: string, generator: city}
+      - {name: pincode, type: string, generator: pincode}
+  - name: restaurants
+    rows: 40
+    columns:
+      - {name: restaurant_id, type: uuid, primary_key: true}
+      - {name: restaurant_name, type: string, generator: company}
+      - {name: city, type: string, generator: city}
+      - name: cuisine
+        type: enum
+        params: {values: [north_indian, south_indian, chinese, biryani, desserts, fast_food]}
+      - {name: rating, type: decimal, params: {min: 3, max: 5, places: 1}}
+      - {name: is_open, type: bool, params: {p_true: 0.9}}
+  - name: delivery_partners
+    rows: 30
+    columns:
+      - {name: partner_id, type: uuid, primary_key: true}
+      - {name: full_name, type: string, generator: person_name}
+      - {name: phone, type: string, generator: phone_in}
+      - {name: vehicle_number, type: string, generator: vehicle_number}
+      - {name: is_active, type: bool, params: {p_true: 0.85}}
+  - name: orders
+    rows: 1000
+    columns:
+      - {name: order_id, type: uuid, primary_key: true}
+      - {name: customer_id, type: uuid}
+      - {name: restaurant_id, type: uuid}
+      - {name: partner_id, type: uuid}
+      - {name: order_time, type: datetime, params: {start: "2026-01-01T08:00:00", end: "2026-12-31T23:00:00"}}
+      - {name: order_amount, type: decimal, params: {min: 80, max: 2500}}
+      - name: payment_method
+        type: enum
+        params: {values: [upi, card, cash, netbanking], weights: [55, 20, 20, 5]}
+      - name: status
+        type: enum
+        params: {values: [placed, preparing, delivered, cancelled], weights: [5, 5, 85, 5]}
+relationships:
+  - {parent_table: customers, parent_column: customer_id, child_table: orders, child_column: customer_id, min_children: 0, max_children: 15}
+  - {parent_table: restaurants, parent_column: restaurant_id, child_table: orders, child_column: restaurant_id, min_children: 0, max_children: 60}
+  - {parent_table: delivery_partners, parent_column: partner_id, child_table: orders, child_column: partner_id, min_children: 0, max_children: 60}

@@ -1,0 +1,47 @@
+name: logistics
+description: Logistics network with warehouses, vehicles, shipments and tracking events.
+tables:
+  - name: warehouses
+    rows: 12
+    columns:
+      - {name: warehouse_id, type: uuid, primary_key: true}
+      - {name: warehouse_name, type: string, generator: company}
+      - {name: city, type: string, generator: city}
+      - {name: pincode, type: string, generator: pincode}
+      - {name: capacity_units, type: int, params: {min: 1000, max: 50000}}
+  - name: vehicles
+    rows: 40
+    columns:
+      - {name: vehicle_id, type: uuid, primary_key: true}
+      - {name: vehicle_number, type: string, generator: vehicle_number, unique: true}
+      - name: vehicle_type
+        type: enum
+        params: {values: [bike, van, truck], weights: [30, 40, 30]}
+      - {name: capacity_kg, type: int, params: {min: 50, max: 9000}}
+      - {name: is_active, type: bool, params: {p_true: 0.9}}
+  - name: shipments
+    rows: 1200
+    columns:
+      - {name: shipment_id, type: uuid, primary_key: true}
+      - {name: warehouse_id, type: uuid}
+      - {name: vehicle_id, type: uuid}
+      - {name: destination_city, type: string, generator: city}
+      - {name: weight_kg, type: decimal, params: {min: 0.5, max: 500, places: 2}}
+      - {name: shipped_on, type: date, params: {start: "2026-01-01", end: "2026-12-31"}}
+      - name: status
+        type: enum
+        params: {values: [created, in_transit, delivered, returned], weights: [5, 20, 70, 5]}
+  - name: tracking_events
+    rows: 4000
+    columns:
+      - {name: event_id, type: int, primary_key: true}
+      - {name: shipment_id, type: uuid}
+      - {name: event_time, type: datetime, params: {start: "2026-01-01T00:00:00", end: "2026-12-31T23:59:59"}}
+      - {name: location, type: string, generator: city}
+      - name: event_type
+        type: enum
+        params: {values: [picked_up, arrived_hub, out_for_delivery, delivered, delay]}
+relationships:
+  - {parent_table: warehouses, parent_column: warehouse_id, child_table: shipments, child_column: warehouse_id, min_children: 0, max_children: 200}
+  - {parent_table: vehicles, parent_column: vehicle_id, child_table: shipments, child_column: vehicle_id, min_children: 0, max_children: 60}
+  - {parent_table: shipments, parent_column: shipment_id, child_table: tracking_events, child_column: shipment_id, min_children: 1, max_children: 8}
