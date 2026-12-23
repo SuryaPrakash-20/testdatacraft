@@ -10,15 +10,22 @@ from typing import Annotated
 import typer
 import yaml
 
-from . import __version__
+from . import __version__, templates
 from .drift import export_drift, parse_ops, run_drift
 from .engine import GenerationError, check_feasibility
 from .engine import generate as generate_data
 from .exporters import ExporterUnavailableError, ExportOptions, export_dataset
 from .graph import CycleError, generation_order
+from .infer import (
+    describe_schema,
+    infer_from_columns,
+    infer_from_csvs,
+    parse_table_spec,
+    schema_to_yaml,
+)
 from .profiles import PROFILES, resolve_settings, scale_schema
 from .quality import apply_quality
-from .schema import load_schema
+from .schema import SchemaSpec, load_schema
 
 app = typer.Typer(
     help="TestDataCraft: purpose-driven test data for ETL / pipeline testing.",
@@ -69,7 +76,28 @@ def _fail(message: str) -> typer.Exit:
     return typer.Exit(code=1)
 
 
-SchemaArg = Annotated[Path, typer.Argument(exists=True, dir_okay=False, help="Schema YAML file.")]
+SchemaArg = Annotated[
+    str, typer.Argument(help="Schema YAML file, or a built-in template name (see: tdc templates).")
+]
+
+
+SchemaFileOpt = Annotated[
+    Path, typer.Option("--out", "-o", help="Where to write the schema file.")
+]
+
+
+def resolve_schema(ref: str) -> SchemaSpec:
+    """A path to a schema file wins; otherwise the name of a built-in template."""
+    path = Path(ref)
+    if path.is_file():
+        return load_schema(path)
+    name = ref.removeprefix("template:")
+    if name in templates.available():
+        return templates.load_template(name)
+    raise FileNotFoundError(
+        f"'{ref}' is not a schema file or a built-in template "
+        f"(templates: {', '.join(templates.available())})"
+    )
 
 
 @app.command()
@@ -115,7 +143,7 @@ def generate(
             settings.fmt = "csv"
             note = "pyarrow is not installed, so the profile's parquet format falls back to csv"
 
-        spec = scale_schema(load_schema(schema), settings.scale)
+        spec = scale_schema(resolve_schema(schema), settings.scale)
         problems = check_feasibility(spec)
         if problems:
             raise GenerationError("; ".join(problems))
@@ -166,7 +194,7 @@ def drift(
 ) -> None:
     """Generate several batches of SCHEMA where the schema drifts from batch to batch."""
     try:
-        spec = load_schema(schema)
+        spec = resolve_schema(schema)
         problems = check_feasibility(spec)
         if problems:
             raise GenerationError("; ".join(problems))
@@ -211,9 +239,9 @@ def profiles() -> None:
 def validate(schema: SchemaArg) -> None:
     """Check a schema file (structure, relationships, row counts) without generating data."""
     try:
-        spec = load_schema(schema)
+        spec = resolve_schema(schema)
         order = generation_order(spec)
-    except (CycleError, ValueError, yaml.YAMLError) as exc:
+    except (CycleError, ValueError, FileNotFoundError, yaml.YAMLError) as exc:
         raise _fail(str(exc)) from exc
 
     typer.echo(f"schema: {spec.name}")
@@ -226,3 +254,73 @@ def validate(schema: SchemaArg) -> None:
     if problems:
         raise typer.Exit(code=1)
     typer.echo("schema is valid")
+
+
+@app.command("templates")
+def list_templates() -> None:
+    """List the built-in domain templates."""
+    typer.echo(f"{'template':<16} {'tables':<7} description")
+    for name in templates.available():
+        spec = templates.load_template(name)
+        typer.echo(f"{name:<16} {len(spec.tables):<7} {spec.description}")
+    typer.echo("\nUse one directly: tdc generate hospital --profile demo")
+    typer.echo("Or copy it to edit: tdc init hospital -o hospital.yaml")
+
+
+@app.command()
+def init(
+    template: Annotated[str, typer.Argument(help="Template name (see: tdc templates).")],
+    out: SchemaFileOpt = Path("schema.yaml"),
+    force: Annotated[bool, typer.Option("--force", help="Overwrite an existing file.")] = False,
+) -> None:
+    """Copy a built-in template to a file so you can edit it."""
+    try:
+        text = templates.template_text(template)
+    except ValueError as exc:
+        raise _fail(str(exc)) from exc
+    if out.exists() and not force:
+        raise _fail(f"{out} already exists (use --force to overwrite)")
+    out.write_text(text, encoding="utf-8")
+    typer.echo(f"wrote {out}  (edit it, then: tdc generate {out})")
+
+
+@app.command()
+def infer(
+    files: Annotated[
+        list[Path] | None,
+        typer.Argument(exists=True, dir_okay=False, help="Sample CSV files (one table each)."),
+    ] = None,
+    table: Annotated[
+        list[str] | None,
+        typer.Option("--table", "-t", help='Column names only, e.g. "orders=order_id,amount"'),
+    ] = None,
+    name: Annotated[str, typer.Option("--name", "-n", help="Schema name.")] = "inferred",
+    rows: Annotated[
+        int, typer.Option("--rows", min=1, help="Base row count for --table (children get more).")
+    ] = 100,
+    out: SchemaFileOpt = Path("schema.yaml"),
+    force: Annotated[bool, typer.Option("--force", help="Overwrite an existing file.")] = False,
+) -> None:
+    """Guess a schema from sample CSV files and/or column names, and write it as YAML."""
+    if not files and not table:
+        raise _fail("give at least one sample CSV file or one --table name=col1,col2")
+    if out.exists() and not force:
+        raise _fail(f"{out} already exists (use --force to overwrite)")
+    try:
+        if files and table:
+            raise ValueError("use either sample CSV files or --table, not both")
+        if files:
+            schema = infer_from_csvs(name, list(files))
+        else:
+            specs = dict(parse_table_spec(t) for t in table or [])
+            schema = infer_from_columns(name, specs, base_rows=rows)
+        check = check_feasibility(schema)
+        if check:
+            raise GenerationError("; ".join(check))
+        out.write_text(schema_to_yaml(schema), encoding="utf-8")
+    except ERRORS as exc:
+        raise _fail(str(exc)) from exc
+
+    for line in describe_schema(schema):
+        typer.echo(line)
+    typer.echo(f"\nwrote {out}. Review the guesses, then: tdc generate {out}")
