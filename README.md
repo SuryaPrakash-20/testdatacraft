@@ -10,7 +10,7 @@ multi-table data and, for testing modes, a ground-truth manifest of what was inj
 
 ## Status
 
-Work in progress. Day 8: domain templates + schema inference.
+Work in progress. Day 9: web app (Streamlit).
 
 ## Quick start
 
@@ -35,6 +35,19 @@ tdc generate examples/ecommerce.yaml -f csv --delimiter "|" --encoding utf-8-sig
 One file per table plus `manifest.json` (what was injected) is written to the output folder.
 Formats: `csv`, `json`, `jsonl`, `parquet` (needs `python -m pip install pyarrow`).
 Parquet is typed, so a column with mixed types (dirty data) is written as strings.
+
+## Web app
+
+```bash
+python -m pip install -e ".[ui]"     # or: python -m pip install streamlit
+tdc ui
+```
+
+Pick a template (or upload a schema YAML, or upload sample CSVs and let the schema be inferred),
+choose a purpose profile and quality mode, edit columns and row counts in a table, then
+generate. You get a preview of every table, the manifest of injected problems, a zip of all
+files in the chosen format, and a tab for schema drift batches. The schema you edited can be
+downloaded as YAML and reused with the `tdc` command.
 
 ## Domain templates (no schema file needed)
 
@@ -163,4 +176,5 @@ Primary keys, parent keys and foreign keys are never corrupted, so joins keep wo
 - [x] Purpose profiles (`--profile`, `--scale`)
 - [x] Schema drift pack (`tdc drift`)
 - [x] Domain templates (7) + schema inference from column names or sample CSVs
-- [ ] API, Streamlit UI
+- [x] Web app (`tdc ui`)
+- [ ] REST API
