@@ -126,6 +126,7 @@ what it guessed and writes YAML for you to review. Sample files are only read lo
 ```bash
 python -m pip install -e ".[ui]"
 tdc ui
+![Web app](docs/images/ui.png)
 ```
 
 ```bash
