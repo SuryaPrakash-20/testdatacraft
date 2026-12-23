@@ -290,3 +290,23 @@ def test_infer_argument_errors(tmp_path):
     existing = tmp_path / "s.yaml"
     existing.write_text("x", encoding="utf-8")
     assert runner.invoke(app, ["infer", "-t", "a=id", "-o", str(existing)]).exit_code == 1
+
+
+def test_ui_command_starts_streamlit(monkeypatch):
+    import testdatacraft.cli as cli
+
+    seen = {}
+    monkeypatch.setattr(cli, "find_spec", lambda name: object())
+    monkeypatch.setattr(cli.subprocess, "call", lambda cmd: seen.setdefault("cmd", cmd) and 0)
+    result = runner.invoke(app, ["ui", "--port", "9000"])
+    assert result.exit_code == 0, result.output
+    assert seen["cmd"][1:4] == ["-m", "streamlit", "run"]
+    assert seen["cmd"][4].endswith("webapp.py") and "9000" in seen["cmd"]
+
+
+def test_ui_command_without_streamlit(monkeypatch):
+    import testdatacraft.cli as cli
+
+    monkeypatch.setattr(cli, "find_spec", lambda name: None)
+    result = runner.invoke(app, ["ui"])
+    assert result.exit_code == 1 and "pip install streamlit" in result.output
