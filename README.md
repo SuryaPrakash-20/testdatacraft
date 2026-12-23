@@ -10,7 +10,7 @@ multi-table data and, for testing modes, a ground-truth manifest of what was inj
 
 ## Status
 
-Work in progress. Day 7: purpose profiles + schema drift pack.
+Work in progress. Day 8: domain templates + schema inference.
 
 ## Quick start
 
@@ -35,6 +35,42 @@ tdc generate examples/ecommerce.yaml -f csv --delimiter "|" --encoding utf-8-sig
 One file per table plus `manifest.json` (what was injected) is written to the output folder.
 Formats: `csv`, `json`, `jsonl`, `parquet` (needs `python -m pip install pyarrow`).
 Parquet is typed, so a column with mixed types (dirty data) is written as strings.
+
+## Domain templates (no schema file needed)
+
+Seven ready-made multi-table schemas: `ecommerce`, `food_delivery`, `hospital`, `banking`, `hr`,
+`education`, `logistics`. Use the name wherever a schema file is expected.
+
+```bash
+tdc templates
+tdc generate hospital --profile pipeline_testing
+tdc drift banking --batches 4
+tdc init hospital -o hospital.yaml        # copy a template, then edit it
+```
+
+Indian-context generators are included (`phone_in`, `pincode`, `upi_id`, `pan_number`,
+`ifsc_code`, `account_number`, `vehicle_number`, ...). Identifiers are format-only test values,
+not real people or accounts.
+
+## Schema inference
+
+Don't want to write a schema by hand? Let TestDataCraft guess one, review it, then generate.
+
+```bash
+# from a sample of your real data (one CSV per table)
+tdc infer customers.csv orders.csv -o schema.yaml
+
+# or from column names only
+tdc infer -t "customers=customer_id,full_name,email,city" \
+          -t "orders=order_id,customer_id,order_date,total_amount" -o schema.yaml
+
+tdc generate schema.yaml --profile pipeline_testing
+```
+
+It is rule based (no AI): column names pick generators (`email`, `phone`, `*_status` ...),
+sample values decide types, ranges, enums with weights and null rates, and keys are found by
+naming convention (`customer_id` in `orders` links to `customers`). The summary it prints and
+the YAML it writes are a starting point to edit. Sample CSV files are only read locally.
 
 ## Purpose profiles
 
@@ -126,4 +162,5 @@ Primary keys, parent keys and foreign keys are never corrupted, so joins keep wo
 - [x] Docker image + CI (lint, tests on Python 3.10/3.12/3.14, Docker smoke test)
 - [x] Purpose profiles (`--profile`, `--scale`)
 - [x] Schema drift pack (`tdc drift`)
+- [x] Domain templates (7) + schema inference from column names or sample CSVs
 - [ ] API, Streamlit UI
