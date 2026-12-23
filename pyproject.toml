@@ -18,6 +18,7 @@ dependencies = [
 [project.optional-dependencies]
 dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.4"]
 parquet = ["pyarrow>=15"]
+ui = ["streamlit>=1.35"]
 
 [project.scripts]
 tdc = "testdatacraft.cli:app"
@@ -45,3 +46,5 @@ select = ["E", "F", "I", "B", "UP"]
 
 [tool.coverage.run]
 source = ["testdatacraft"]
+# the web app is exercised through Streamlit AppTest, which coverage cannot trace
+omit = ["src/testdatacraft/webapp.py"]
