@@ -114,3 +114,84 @@ def gen_phone_in(ctx: GenContext, col: ColumnSpec, n: int) -> list[str]:
         rest = "".join(ctx.rng.choice("0123456789") for _ in range(9))
         out.append(f"+91{first}{rest}")
     return out
+
+
+def _letters(ctx: GenContext, n: int) -> str:
+    return "".join(ctx.rng.choice("ABCDEFGHIJKLMNOPQRSTUVWXYZ") for _ in range(n))
+
+
+@register("pincode")
+def gen_pincode(ctx: GenContext, col: ColumnSpec, n: int) -> list[str]:
+    return [f"{ctx.rng.randint(1, 9)}{ctx.rng.randint(0, 99999):05d}" for _ in range(n)]
+
+
+@register("address")
+def gen_address(ctx: GenContext, col: ColumnSpec, n: int) -> list[str]:
+    return [ctx.faker.address().replace("\n", ", ") for _ in range(n)]
+
+
+@register("company")
+def gen_company(ctx: GenContext, col: ColumnSpec, n: int) -> list[str]:
+    return [ctx.faker.company() for _ in range(n)]
+
+
+@register("job_title")
+def gen_job_title(ctx: GenContext, col: ColumnSpec, n: int) -> list[str]:
+    return [ctx.faker.job() for _ in range(n)]
+
+
+@register("sentence")
+def gen_sentence(ctx: GenContext, col: ColumnSpec, n: int) -> list[str]:
+    return [ctx.faker.sentence() for _ in range(n)]
+
+
+@register("url")
+def gen_url(ctx: GenContext, col: ColumnSpec, n: int) -> list[str]:
+    return [ctx.faker.url() for _ in range(n)]
+
+
+@register("upi_id")
+def gen_upi_id(ctx: GenContext, col: ColumnSpec, n: int) -> list[str]:
+    handles = ["okaxis", "okhdfcbank", "oksbi", "ybl", "paytm"]
+    out = []
+    for _ in range(n):
+        base = "".join(ch for ch in ctx.faker.first_name().lower() if ch.isalnum()) or "user"
+        out.append(f"{base}{ctx.rng.randint(1, 999)}@{ctx.rng.choice(handles)}")
+    return out
+
+
+@register("pan_number")
+def gen_pan_number(ctx: GenContext, col: ColumnSpec, n: int) -> list[str]:
+    """Format only (AAAAA9999A); not real PANs."""
+    return [
+        f"{_letters(ctx, 3)}P{_letters(ctx, 1)}{ctx.rng.randint(0, 9999):04d}{_letters(ctx, 1)}"
+        for _ in range(n)
+    ]
+
+
+@register("ifsc_code")
+def gen_ifsc_code(ctx: GenContext, col: ColumnSpec, n: int) -> list[str]:
+    alnum = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+    return [
+        f"{_letters(ctx, 4)}0{''.join(ctx.rng.choice(alnum) for _ in range(6))}" for _ in range(n)
+    ]
+
+
+@register("account_number")
+def gen_account_number(ctx: GenContext, col: ColumnSpec, n: int) -> list[str]:
+    digits = int(_p(col, "digits", 12))
+    out = []
+    for _ in range(n):
+        rest = "".join(ctx.rng.choice("0123456789") for _ in range(digits - 1))
+        out.append(f"{ctx.rng.randint(1, 9)}{rest}")
+    return out
+
+
+@register("vehicle_number")
+def gen_vehicle_number(ctx: GenContext, col: ColumnSpec, n: int) -> list[str]:
+    states = ["TN", "KA", "MH", "DL", "KL", "AP", "TS", "GJ"]
+    return [
+        f"{ctx.rng.choice(states)}{ctx.rng.randint(1, 99):02d}{_letters(ctx, 2)}"
+        f"{ctx.rng.randint(1, 9999):04d}"
+        for _ in range(n)
+    ]

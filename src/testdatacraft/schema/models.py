@@ -82,6 +82,7 @@ class Relationship(BaseModel):
 
 class SchemaSpec(BaseModel):
     name: str = Field(min_length=1)
+    description: str = ""
     tables: list[TableSpec] = Field(min_length=1)
     relationships: list[Relationship] = Field(default_factory=list)
 
