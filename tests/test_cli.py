@@ -57,7 +57,8 @@ def test_csv_options(tmp_path):
 
 def test_missing_schema_file(tmp_path):
     result = runner.invoke(app, ["generate", str(tmp_path / "nope.yaml")])
-    assert result.exit_code == 2
+    assert result.exit_code == 1
+    assert "not a schema file or a built-in template" in result.output
 
 
 def test_invalid_schema_content(tmp_path):
@@ -218,3 +219,74 @@ def test_drift_same_seed_same_output(tmp_path):
     assert (tmp_path / "a" / "batch_003" / "orders.csv").read_bytes() == (
         tmp_path / "b" / "batch_003" / "orders.csv"
     ).read_bytes()
+
+
+def test_templates_command():
+    result = runner.invoke(app, ["templates"])
+    assert result.exit_code == 0
+    for name in ("hospital", "banking", "hr", "education", "logistics"):
+        assert name in result.output
+
+
+def test_generate_from_template_name(tmp_path):
+    result = runner.invoke(app, ["generate", "hospital", "-p", "demo", "-o", str(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert (tmp_path / "patients.csv").exists() and (tmp_path / "billing.csv").exists()
+    assert runner.invoke(app, ["generate", "template:banking", "-o", str(tmp_path / "b")]).exit_code == 0
+    assert runner.invoke(app, ["validate", "logistics"]).exit_code == 0
+    assert runner.invoke(app, ["drift", "hr", "-b", "2", "-o", str(tmp_path / "d")]).exit_code == 0
+
+
+def test_unknown_template_name():
+    result = runner.invoke(app, ["generate", "no_such_domain"])
+    assert result.exit_code == 1 and "hospital" in result.output
+
+
+def test_init_copies_template(tmp_path):
+    target = tmp_path / "mine.yaml"
+    result = runner.invoke(app, ["init", "hospital", "-o", str(target)])
+    assert result.exit_code == 0, result.output
+    assert target.read_text(encoding="utf-8").startswith("name: hospital")
+    again = runner.invoke(app, ["init", "hospital", "-o", str(target)])
+    assert again.exit_code == 1 and "already exists" in again.output
+    assert runner.invoke(app, ["init", "hospital", "-o", str(target), "--force"]).exit_code == 0
+    assert runner.invoke(app, ["init", "nope", "-o", str(tmp_path / "x.yaml")]).exit_code == 1
+    assert runner.invoke(app, ["generate", str(target), "-o", str(tmp_path / "out")]).exit_code == 0
+
+
+def test_infer_from_column_names(tmp_path):
+    target = tmp_path / "shop.yaml"
+    result = runner.invoke(
+        app,
+        [
+            "infer",
+            "-t", "customers=customer_id,full_name,email",
+            "-t", "orders=order_id,customer_id,order_date,total_amount",
+            "-n", "shop", "-o", str(target),
+        ],
+    )
+    assert result.exit_code == 0, result.output
+    assert "-> customers" in result.output and "wrote" in result.output
+    assert runner.invoke(app, ["generate", str(target), "-o", str(tmp_path / "out")]).exit_code == 0
+
+
+def test_infer_from_csv_files(tmp_path):
+    gen = runner.invoke(app, ["generate", "education", "-o", str(tmp_path / "csv")])
+    assert gen.exit_code == 0, gen.output
+    target = tmp_path / "copy.yaml"
+    files = [str(tmp_path / "csv" / f"{t}.csv") for t in ("students", "courses", "enrollments")]
+    result = runner.invoke(app, ["infer", *files, "-o", str(target)])
+    assert result.exit_code == 0, result.output
+    assert "enrollments" in result.output and "-> students" in result.output
+    assert runner.invoke(app, ["generate", str(target), "-o", str(tmp_path / "out")]).exit_code == 0
+
+
+def test_infer_argument_errors(tmp_path):
+    assert runner.invoke(app, ["infer"]).exit_code == 1
+    bad = runner.invoke(app, ["infer", "-t", "orders"])
+    assert bad.exit_code == 1 and "name=col1" in bad.output
+    both = runner.invoke(app, ["infer", ECOM, "-t", "a=b"])
+    assert both.exit_code == 1
+    existing = tmp_path / "s.yaml"
+    existing.write_text("x", encoding="utf-8")
+    assert runner.invoke(app, ["infer", "-t", "a=id", "-o", str(existing)]).exit_code == 1
