@@ -1,6 +1,6 @@
 """TestDataCraft: purpose-driven test data for ETL / data pipeline testing."""
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 from . import templates  # noqa: E402
 from .drift import run_drift  # noqa: E402

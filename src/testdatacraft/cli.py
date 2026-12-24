@@ -12,7 +12,7 @@ from typing import Annotated
 import typer
 import yaml
 
-from . import __version__, templates
+from . import __version__, llm, templates
 from .drift import export_drift, parse_ops, run_drift
 from .engine import GenerationError, check_feasibility
 from .engine import generate as generate_data
@@ -36,6 +36,7 @@ app = typer.Typer(
 )
 
 ERRORS = (
+    llm.LLMError,
     GenerationError,
     CycleError,
     ExporterUnavailableError,
@@ -342,3 +343,42 @@ def ui(
     ]
     typer.echo(f"starting the web app on http://localhost:{port} (Ctrl+C to stop)")
     raise typer.Exit(subprocess.call(command))
+
+
+@app.command()
+def suggest(
+    description: Annotated[str, typer.Argument(help='e.g. "online clothing store in Chennai"')],
+    out: SchemaFileOpt = Path("schema.yaml"),
+    use_llm: Annotated[
+        bool, typer.Option("--llm/--no-llm", help="Use the LLM when configured.")
+    ] = True,
+    force: Annotated[bool, typer.Option("--force", help="Overwrite an existing file.")] = False,
+) -> None:
+    """Suggest a schema from a plain-English description (LLM, else closest template)."""
+    if out.exists() and not force:
+        raise _fail(f"{out} already exists (use --force to overwrite)")
+    try:
+        result = llm.suggest(description, use_llm=use_llm)
+        out.write_text(schema_to_yaml(result.schema), encoding="utf-8")
+    except ERRORS as exc:
+        raise _fail(str(exc)) from exc
+    typer.echo(f"source: {result.source}")
+    for note in result.notes:
+        typer.echo(f"note: {note}")
+    for line in describe_schema(result.schema):
+        typer.echo(line)
+    typer.echo(f"\nwrote {out}. Review it, then: tdc generate {out}")
+
+
+@app.command()
+def serve(
+    host: Annotated[str, typer.Option(help="Interface to listen on (keep local).")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="Port for the API and the React app.")] = 8000,
+) -> None:
+    """Run the REST API (and the built React app from web/dist, if present)."""
+    if find_spec("fastapi") is None or find_spec("uvicorn") is None:
+        raise _fail('the API needs FastAPI. Install it with: python -m pip install -e ".[api]"')
+    import uvicorn
+
+    typer.echo(f"API on http://{host}:{port}/api/health   (Ctrl+C to stop)")
+    uvicorn.run("testdatacraft.api:app", host=host, port=port)

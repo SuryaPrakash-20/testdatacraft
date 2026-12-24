@@ -105,16 +105,27 @@ def edit_schema(schema: SchemaSpec, schema_key: str) -> tuple[SchemaSpec, list[s
     edited, errors = schema, []
     type_options = [t.value for t in ColumnType]
     for i, table in enumerate(schema.tables):
-        title = f"{table.name}  ({table.rows} rows, {len(table.columns)} columns)"
+        rows_key = f"rows_{schema_key}_{table.name}"
+        editor_key = f"editor_{schema_key}_{table.name}"
+        # The label is drawn before the widgets inside it run, so read their latest values from
+        # session state; otherwise it would keep showing the original row and column counts.
+        live_rows = int(st.session_state.get(rows_key, table.rows))
+        changes = st.session_state.get(editor_key) or {}
+        live_columns = (
+            len(table.columns)
+            + len(changes.get("added_rows", []))
+            - len(changes.get("deleted_rows", []))
+        )
+        title = f"{table.name}  ({live_rows:,} rows, {live_columns} columns)"
         with st.expander(title, expanded=i == 0):
             rows = st.number_input(
                 "Rows", min_value=1, max_value=5_000_000, value=table.rows, step=1,
-                key=f"rows_{schema_key}_{table.name}",
+                key=rows_key,
             )
             grid = st.data_editor(
                 service.table_to_editor_rows(table),
                 num_rows="dynamic",
-                key=f"editor_{schema_key}_{table.name}",
+                key=editor_key,
                 column_config={
                     "name": st.column_config.TextColumn("name", required=True),
                     "type": st.column_config.SelectboxColumn(
