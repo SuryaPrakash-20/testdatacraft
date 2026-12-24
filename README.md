@@ -70,9 +70,11 @@ tdc generate my_schema.yaml --mode mixed --seed 7 --out out
 tdc validate my_schema.yaml                            # check a schema without generating
 tdc drift banking --batches 4                          # schema drift batches
 tdc infer customers.csv orders.csv -o schema.yaml      # guess a schema from samples
+tdc suggest "online clothing store in Chennai"         # schema from a description (LLM or template)
 tdc init hospital -o hospital.yaml                     # copy a template to edit
 tdc profiles                                           # list purpose profiles
-tdc ui                                                 # web app
+tdc serve                                              # REST API + React web app
+tdc ui                                                 # simple Streamlit web app
 ```
 
 Anywhere a schema file is expected you can also give a template name.
@@ -121,13 +123,45 @@ Rule based, no AI: column names pick generators, sample values decide types, ran
 null rates, and keys are found by naming (`orders.customer_id` links to `customers`). It prints
 what it guessed and writes YAML for you to review. Sample files are only read locally.
 
-### Web app and Docker
+### Schema from a description (optional LLM)
 
 ```bash
-python -m pip install -e ".[ui]"
-tdc ui
-![Web app](docs/images/ui.png)
+tdc suggest "online clothing store in Chennai" -o schema.yaml
 ```
+
+With an API key the language model designs the schema (tables, columns, generators,
+relationships). It never produces data: the seeded engine does, so output stays valid and
+reproducible. The answer is validated, row counts and cardinalities are corrected, and one
+repair attempt is made if it is unusable. Without a key, or if the model fails, the closest
+built-in template is used instead.
+
+```bash
+python -m pip install -e ".[llm]"
+export ANTHROPIC_API_KEY=...        # Windows PowerShell: $env:ANTHROPIC_API_KEY = "..."
+export TDC_LLM_MODEL=...            # optional, to choose another model
+```
+
+Only the description text is sent to the model. No generated data and no sample files are sent.
+
+### Web app (React and FastAPI)
+
+```bash
+python -m pip install -e ".[api]"
+cd web && npm install && npm run build && cd ..
+tdc serve                     # open http://127.0.0.1:8000
+```
+
+The API is stateless (every request carries the schema), and `tdc serve` also serves the
+built React app. The app has a template picker, a "describe your business" box, YAML and
+sample-CSV import, an editable schema grid whose table headings follow your row and column
+edits, live validation with errors shown on the right table and column, generate with a
+preview of every table, the manifest, schema drift batches and YAML export.
+
+For frontend work run the API (`tdc serve`) and the dev server (`cd web && npm run dev`,
+proxies `/api`). The API has no login, so keep it on localhost. A simpler Streamlit version
+of the app is available with `python -m pip install -e ".[ui]"` and `tdc ui`.
+
+### Docker
 
 ```bash
 docker build -t testdatacraft .
@@ -190,7 +224,9 @@ src/testdatacraft/
   drift.py      schema drift batches
   templates/    seven domain schemas
   infer.py      schema inference from names and sample CSVs
-  service.py    UI-independent helpers      webapp.py   Streamlit app
+  llm.py        schema suggestion from a description (validated, template fallback)
+  api.py        FastAPI backend          web/   React app (Vite, TypeScript)
+  service.py    helpers shared by the apps   webapp.py   Streamlit app
   cli.py        the tdc command
 tests/          pytest suite (all CLI commands, every template, determinism, invariants)
 benchmarks/     speed measurement script
@@ -215,6 +251,7 @@ benchmarks/     speed measurement script
 
 ## Limitations
 
+- The REST API has no authentication; keep it on localhost.
 - Everything is generated in memory: hundreds of thousands of rows are comfortable, tens of
   millions are not. The web app refuses more than 1,000,000 rows.
 - Self-referencing tables (a manager column pointing at the same table) are not supported yet.
@@ -231,6 +268,8 @@ benchmarks/     speed measurement script
 python -m pip install -e ".[dev,ui]"
 ruff check .
 pytest --cov=testdatacraft --cov-report=term-missing
+cd web && npm ci && npm test && npm run build
 ```
 
-CI runs lint, the tests on Python 3.10, 3.12 and 3.14, and a Docker build with a smoke test.
+CI runs lint, the tests on Python 3.10, 3.12 and 3.14, a Docker build with a smoke test, and
+the frontend tests and build.
