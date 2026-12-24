@@ -1,0 +1,60 @@
+:root {
+  --bg: #f6f7f9; --card: #fff; --line: #dde1e7; --text: #1c2430; --muted: #5d6b7c;
+  --accent: #2457d6; --bad: #b42318; --bad-bg: #fdeceb; --ok-bg: #eaf3ff;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  color: var(--text); background: var(--bg);
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #12161c; --card: #1b212a; --line: #2d3644; --text: #e6e9ee; --muted: #9aa7b8; --accent: #7aa2ff; --bad: #ff8b82; --bad-bg: #3a1f1e; --ok-bg: #1d2a44; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+h1, h2, h3 { margin: 0; }
+h2 { font-size: 1rem; margin-bottom: .6rem; }
+h3 { font-size: 1rem; }
+.top { display: flex; align-items: baseline; gap: 1rem; padding: .8rem 1.2rem; border-bottom: 1px solid var(--line); background: var(--card); }
+.layout { display: grid; grid-template-columns: 320px 1fr; gap: 1rem; padding: 1rem 1.2rem; align-items: start; }
+@media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+aside, main { min-width: 0; }
+.panel, .card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: .9rem; margin-bottom: 1rem; }
+.card-head { display: flex; align-items: center; gap: .6rem; }
+.card-body { margin-top: .7rem; }
+.counts, .hint { color: var(--muted); font-size: .85rem; }
+.stack { display: flex; flex-direction: column; gap: .6rem; }
+.stack label { display: flex; flex-direction: column; gap: .25rem; font-size: .85rem; color: var(--muted); }
+label.inline { flex-direction: row; align-items: center; gap: .4rem; display: inline-flex; margin-right: 1rem; }
+.row { display: flex; gap: .6rem; flex-wrap: wrap; }
+input, select, textarea, button { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: .35rem .5rem; }
+input[type="checkbox"] { padding: 0; }
+button { cursor: pointer; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.toggle, button.icon { border: none; background: none; padding: .1rem .3rem; }
+button.icon { color: var(--bad); font-size: .8rem; }
+.tabs { display: flex; gap: .3rem; flex-wrap: wrap; margin-bottom: .7rem; }
+.tabs button.active { background: var(--ok-bg); border-color: var(--accent); }
+.results-tabs { margin-top: 1rem; }
+.scroll { overflow-x: auto; }
+table.grid { border-collapse: collapse; width: 100%; font-size: .85rem; }
+table.grid th, table.grid td { border-bottom: 1px solid var(--line); padding: .25rem .35rem; text-align: left; white-space: nowrap; }
+table.grid td input, table.grid td select { width: 100%; min-width: 5.5rem; }
+table.grid td input[type="number"] { min-width: 4.5rem; }
+table.grid td input[type="checkbox"] { width: auto; min-width: 0; }
+tr.has-error td { background: var(--bad-bg); }
+tr.error-row td { color: var(--bad); font-size: .8rem; }
+input.bad { border-color: var(--bad); }
+.error { color: var(--bad); margin: .3rem 0; }
+.notice { background: var(--ok-bg); border: 1px solid var(--accent); border-radius: 6px; padding: .4rem .6rem; }
+.badge { background: var(--ok-bg); border-radius: 999px; padding: .1rem .6rem; font-size: .8rem; }
+.badge.bad { background: var(--bad-bg); color: var(--bad); }
+.origin { display: flex; align-items: baseline; gap: .6rem; margin-bottom: .6rem; flex-wrap: wrap; }
+.origin h2 { margin: 0; }
+.notes { color: var(--muted); font-size: .85rem; }
+.rel { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; margin-bottom: .4rem; font-size: .9rem; }
+.metrics { display: flex; gap: .8rem; flex-wrap: wrap; margin-bottom: .6rem; }
+.metric { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 6px; padding: .3rem .7rem; }
+.metric span { color: var(--muted); font-size: .8rem; }
+pre.code { background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: .6rem; overflow: auto; max-height: 22rem; font-size: .8rem; }
+.empty, .boot { padding: 2rem; color: var(--muted); }
+.drift { margin: 0; padding-left: 1.2rem; }
+fieldset { border: 1px solid var(--line); border-radius: 6px; }
