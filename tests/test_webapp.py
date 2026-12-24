@@ -75,3 +75,11 @@ def test_schema_edit_error_disables_generation(app):
     app.number_input(key="rows_template:hospital_appointments").set_value(1).run()
     assert not app.exception
     assert app.sidebar.button(key="generate").disabled
+
+
+def test_table_heading_follows_the_row_count(app):
+    app.sidebar.selectbox(key="template").set_value("hospital").run()
+    assert "(300 rows, 7 columns)" in app.expander[0].label
+    app.number_input(key="rows_template:hospital_patients").set_value(450).run()
+    assert not app.exception
+    assert "(450 rows, 7 columns)" in app.expander[0].label

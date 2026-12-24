@@ -310,3 +310,34 @@ def test_ui_command_without_streamlit(monkeypatch):
     monkeypatch.setattr(cli, "find_spec", lambda name: None)
     result = runner.invoke(app, ["ui"])
     assert result.exit_code == 1 and "pip install streamlit" in result.output
+
+
+def test_suggest_without_llm_writes_the_closest_template(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    target = tmp_path / "s.yaml"
+    result = runner.invoke(app, ["suggest", "online clothing store in Chennai", "-o", str(target)])
+    assert result.exit_code == 0, result.output
+    assert "source: template" in result.output and "Closest template: ecommerce" in result.output
+    assert runner.invoke(app, ["generate", str(target), "-o", str(tmp_path / "out")]).exit_code == 0
+    again = runner.invoke(app, ["suggest", "online store", "-o", str(target)])
+    assert again.exit_code == 1 and "already exists" in again.output
+
+
+def test_suggest_no_match(tmp_path):
+    result = runner.invoke(app, ["suggest", "xyzzy plugh", "--no-llm", "-o", str(tmp_path / "s.yaml")])
+    assert result.exit_code == 1 and "no template matches" in result.output
+
+
+def test_serve_command(monkeypatch):
+    import uvicorn
+
+    import testdatacraft.cli as cli
+
+    seen = {}
+    monkeypatch.setattr(uvicorn, "run", lambda target, **kw: seen.update(target=target, **kw))
+    result = runner.invoke(app, ["serve", "--port", "9100"])
+    assert result.exit_code == 0, result.output
+    assert seen == {"target": "testdatacraft.api:app", "host": "127.0.0.1", "port": 9100}
+    monkeypatch.setattr(cli, "find_spec", lambda name: None)
+    missing = runner.invoke(app, ["serve"])
+    assert missing.exit_code == 1 and "FastAPI" in missing.output
