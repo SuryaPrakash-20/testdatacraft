@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import subprocess
-import sys
 from enum import Enum
 from importlib.util import find_spec
 from pathlib import Path
@@ -307,8 +305,6 @@ def infer(
     """Guess a schema from sample CSV files and/or column names, and write it as YAML."""
     if not files and not table:
         raise _fail("give at least one sample CSV file or one --table name=col1,col2")
-    if out.exists() and not force:
-        raise _fail(f"{out} already exists (use --force to overwrite)")
     try:
         if files and table:
             raise ValueError("use either sample CSV files or --table, not both")
@@ -320,29 +316,17 @@ def infer(
         check = check_feasibility(schema)
         if check:
             raise GenerationError("; ".join(check))
-        out.write_text(schema_to_yaml(schema), encoding="utf-8")
     except ERRORS as exc:
         raise _fail(str(exc)) from exc
+    # checked last, so mistakes in the input are reported before a name clash
+    if out.exists() and not force:
+        raise _fail(f"{out} already exists (use --force to overwrite)")
+    out.write_text(schema_to_yaml(schema), encoding="utf-8")
 
     for line in describe_schema(schema):
         typer.echo(line)
     typer.echo(f"\nwrote {out}. Review the guesses, then: tdc generate {out}")
 
-
-@app.command()
-def ui(
-    port: Annotated[int, typer.Option(help="Port for the web app.")] = 8501,
-) -> None:
-    """Open the web app in your browser (needs: python -m pip install streamlit)."""
-    if find_spec("streamlit") is None:
-        raise _fail('the web app needs Streamlit. Install it with: python -m pip install streamlit')
-    script = Path(__file__).with_name("webapp.py")
-    command = [
-        sys.executable, "-m", "streamlit", "run", str(script),
-        "--server.port", str(port), "--browser.gatherUsageStats", "false",
-    ]
-    typer.echo(f"starting the web app on http://localhost:{port} (Ctrl+C to stop)")
-    raise typer.Exit(subprocess.call(command))
 
 
 @app.command()

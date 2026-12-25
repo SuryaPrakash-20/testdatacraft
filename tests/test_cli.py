@@ -9,6 +9,13 @@ from testdatacraft.engine import check_feasibility
 from testdatacraft.schema import load_schema, load_schema_from_dict
 
 runner = CliRunner()
+
+
+@pytest.fixture(autouse=True)
+def isolated_cwd(tmp_path, monkeypatch):
+    """Commands default to relative paths (schema.yaml, output/). Run every test in an empty
+    folder so a file left in the project folder can never change a result."""
+    monkeypatch.chdir(tmp_path)
 EXAMPLES = Path(__file__).parent.parent / "examples"
 ECOM = str(EXAMPLES / "ecommerce.yaml")
 
@@ -285,31 +292,14 @@ def test_infer_argument_errors(tmp_path):
     assert runner.invoke(app, ["infer"]).exit_code == 1
     bad = runner.invoke(app, ["infer", "-t", "orders"])
     assert bad.exit_code == 1 and "name=col1" in bad.output
+    (tmp_path / "schema.yaml").write_text("x", encoding="utf-8")  # a clash must not hide it
+    still_bad = runner.invoke(app, ["infer", "-t", "orders"])
+    assert still_bad.exit_code == 1 and "name=col1" in still_bad.output
     both = runner.invoke(app, ["infer", ECOM, "-t", "a=b"])
     assert both.exit_code == 1
     existing = tmp_path / "s.yaml"
     existing.write_text("x", encoding="utf-8")
     assert runner.invoke(app, ["infer", "-t", "a=id", "-o", str(existing)]).exit_code == 1
-
-
-def test_ui_command_starts_streamlit(monkeypatch):
-    import testdatacraft.cli as cli
-
-    seen = {}
-    monkeypatch.setattr(cli, "find_spec", lambda name: object())
-    monkeypatch.setattr(cli.subprocess, "call", lambda cmd: seen.setdefault("cmd", cmd) and 0)
-    result = runner.invoke(app, ["ui", "--port", "9000"])
-    assert result.exit_code == 0, result.output
-    assert seen["cmd"][1:4] == ["-m", "streamlit", "run"]
-    assert seen["cmd"][4].endswith("webapp.py") and "9000" in seen["cmd"]
-
-
-def test_ui_command_without_streamlit(monkeypatch):
-    import testdatacraft.cli as cli
-
-    monkeypatch.setattr(cli, "find_spec", lambda name: None)
-    result = runner.invoke(app, ["ui"])
-    assert result.exit_code == 1 and "pip install streamlit" in result.output
 
 
 def test_suggest_without_llm_writes_the_closest_template(tmp_path, monkeypatch):
