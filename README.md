@@ -35,7 +35,7 @@ tdc generate hospital --profile pipeline_testing
 ```
 
 That writes one CSV per table plus `manifest.json` to `./output`. Python 3.10 or newer.
-Optional extras: `.[parquet]` for Parquet files, `.[ui]` for the web app.
+Optional extras: `.[parquet]` for Parquet files, `.[api]` for the web app, `.[llm]` for LLM schema suggestion.
 
 ## How it works
 
@@ -74,7 +74,6 @@ tdc suggest "online clothing store in Chennai"         # schema from a descripti
 tdc init hospital -o hospital.yaml                     # copy a template to edit
 tdc profiles                                           # list purpose profiles
 tdc serve                                              # REST API + React web app
-tdc ui                                                 # simple Streamlit web app
 ```
 
 Anywhere a schema file is expected you can also give a template name.
@@ -143,6 +142,19 @@ export TDC_LLM_MODEL=...            # optional, to choose another model
 
 Only the description text is sent to the model. No generated data and no sample files are sent.
 
+If a suggestion says `No LLM configured`, that is not an error: it names what is missing and
+shows the closest template instead. The web app shows the same reason under "Describe". On
+Windows set the key in the same PowerShell window that starts the server, then restart it:
+
+```powershell
+python -m pip install anthropic
+$env:ANTHROPIC_API_KEY = "sk-ant-..."
+tdc serve
+```
+
+Use `setx ANTHROPIC_API_KEY "sk-ant-..."` instead to keep it for new terminals. API usage is
+billed separately from a Claude chat subscription.
+
 ### Web app (React and FastAPI)
 
 ```bash
@@ -157,9 +169,13 @@ sample-CSV import, an editable schema grid whose table headings follow your row 
 edits, live validation with errors shown on the right table and column, generate with a
 preview of every table, the manifest, schema drift batches and YAML export.
 
+Tables and relationships are editable too: add, rename or delete a table, add or remove a
+relationship (removing one turns its foreign key column into an ordinary column), and when
+changed row counts break a relationship's min or max children the error shows a **Fix** button
+(or **Fix row limits automatically**) that widens the limit just enough.
+
 For frontend work run the API (`tdc serve`) and the dev server (`cd web && npm run dev`,
-proxies `/api`). The API has no login, so keep it on localhost. A simpler Streamlit version
-of the app is available with `python -m pip install -e ".[ui]"` and `tdc ui`.
+proxies `/api`). The API has no login, so keep it on localhost.
 
 ### Docker
 
@@ -226,7 +242,7 @@ src/testdatacraft/
   infer.py      schema inference from names and sample CSVs
   llm.py        schema suggestion from a description (validated, template fallback)
   api.py        FastAPI backend          web/   React app (Vite, TypeScript)
-  service.py    helpers shared by the apps   webapp.py   Streamlit app
+  service.py    helpers shared by the API
   cli.py        the tdc command
 tests/          pytest suite (all CLI commands, every template, determinism, invariants)
 benchmarks/     speed measurement script
@@ -265,7 +281,7 @@ benchmarks/     speed measurement script
 ## Development
 
 ```bash
-python -m pip install -e ".[dev,ui]"
+python -m pip install -e ".[dev,api]"
 ruff check .
 pytest --cov=testdatacraft --cov-report=term-missing
 cd web && npm ci && npm test && npm run build

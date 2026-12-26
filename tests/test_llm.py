@@ -234,3 +234,21 @@ def test_suggested_schema_roundtrips_through_the_engine():
 
     schema = load_schema_from_dict(schema_dict())
     assert validate_data(schema, generate(schema, seed=1)) == []
+
+
+def test_llm_status_names_what_is_missing(monkeypatch):
+    monkeypatch.setattr(llm, "find_spec", lambda name: None)
+    status = llm.llm_status()
+    assert status["available"] is False and "anthropic package" in status["reason"]
+    monkeypatch.setattr(llm, "find_spec", lambda name: object())
+    assert "ANTHROPIC_API_KEY" in llm.llm_status()["reason"]
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    assert llm.llm_status() == {"available": True, "model": llm.DEFAULT_MODEL, "reason": None}
+    monkeypatch.setenv("TDC_LLM_MODEL", "other")
+    assert llm.llm_status()["model"] == "other"
+
+
+def test_fallback_note_says_why(monkeypatch):
+    monkeypatch.setattr(llm, "find_spec", lambda name: None)
+    result = llm.suggest("online store for shoes")
+    assert any("No LLM configured: the anthropic package is not installed" in n for n in result.notes)

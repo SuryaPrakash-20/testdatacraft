@@ -8,7 +8,12 @@
 - LLM schema suggestion from a plain-English description (`tdc suggest`, API and web app).
   The model only designs the schema; its answer is validated and repaired, with the closest
   built-in template as the fallback when no model is configured
-- Streamlit app: table headings now follow edited row and column counts
+- Web app: add, rename and delete tables; add and remove relationships; one-click **Fix** for
+  row counts that break a relationship's min or max children (clearer messages that say how
+  to resolve them)
+- The API reports which relationship an error belongs to and the fix; `/api/meta` says why the
+  LLM is unavailable
+- Removed: the Streamlit app and `tdc ui`. The web app is now React on FastAPI only
 
 ## 0.1.0
 

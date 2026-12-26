@@ -15,76 +15,26 @@ def zip_names(payload: bytes) -> set[str]:
     return set(zipfile.ZipFile(io.BytesIO(payload)).namelist())
 
 
-def row(**kw):
-    base = {"name": "c", "type": "string", "generator": "", "params": "", "primary_key": False,
-            "unique": False, "nullable": False, "null_pct": 0, "dirty_pct": 0}
-    return {**base, **kw}
-
-
-@pytest.mark.parametrize("name", NAMES)
-def test_editor_roundtrip_keeps_every_template_column(name):
-    schema = templates.load_template(name)
-    for table in schema.tables:
-        rows = service.table_to_editor_rows(table)
-        assert service.editor_rows_to_columns(rows) == table.columns
-
-
-def test_editor_rows_defaults_and_blank_values():
-    nan = float("nan")
-    cols = service.editor_rows_to_columns(
-        [row(name=" city ", type="string", generator=None, params=nan, null_pct=nan,
-             primary_key=None, nullable=None)]
-    )
-    assert cols[0].name == "city" and cols[0].generator is None and cols[0].params == {}
-    assert cols[0].null_pct == 0 and cols[0].primary_key is False
-
-
-@pytest.mark.parametrize(
-    "bad,message",
-    [
-        (row(name=""), "name is required"),
-        (row(type="text"), "type must be one of"),
-        (row(generator="nope"), "unknown generator 'nope'"),
-        (row(params="{bad"), "valid JSON"),
-        (row(params="[1, 2]"), "JSON object"),
-        (row(null_pct=10), "nullable"),
-        (row(null_pct=150, nullable=True), "100"),
-    ],
-)
-def test_editor_row_errors_are_readable(bad, message):
-    with pytest.raises(ValueError, match=message):
-        service.editor_rows_to_columns([bad])
-
-
-def test_edited_table_replaces_rows_and_columns():
-    schema = templates.load_template("hospital")
-    table = schema.table("doctors")
-    columns = [c for c in table.columns if c.name != "phone"]
-    edited = service.with_edited_table(schema, "doctors", 7, columns)
-    assert edited.table("doctors").rows == 7
-    assert not edited.table("doctors").has_column("phone")
-    assert schema.table("doctors").has_column("phone")  # original untouched
-
-
-def test_removing_a_linked_column_is_rejected():
-    schema = templates.load_template("hospital")
-    columns = [c for c in schema.table("appointments").columns if c.name != "patient_id"]
-    with pytest.raises(ValueError, match="appointments"):
-        service.with_edited_table(schema, "appointments", 10, columns)
+def edited(schema, table_name, **changes):
+    data = schema.model_dump()
+    for table in data["tables"]:
+        if table["name"] == table_name:
+            table.update(changes)
+    return type(schema).model_validate(data)
 
 
 def test_check_schema():
     schema = templates.load_template("banking")
     assert service.check_schema(schema) is None
 
-    bad_enum = service.with_edited_table(
-        schema, "loans", 80,
-        [c if c.name != "status" else c.model_copy(update={"params": {}})
-         for c in schema.table("loans").columns],
-    )
+    loans = schema.table("loans").model_dump()
+    for col in loans["columns"]:
+        if col["name"] == "status":
+            col["params"] = {}  # enum without values
+    bad_enum = edited(schema, "loans", columns=loans["columns"])
     assert "enum needs params.values" in service.check_schema(bad_enum)
 
-    too_few = service.with_edited_table(schema, "accounts", 5, schema.table("accounts").columns)
+    too_few = edited(schema, "accounts", rows=5)
     assert "need" in service.check_schema(too_few)
 
 

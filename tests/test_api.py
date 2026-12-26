@@ -229,3 +229,48 @@ def test_cors_allows_the_dev_server():
         headers={"Origin": "http://localhost:5173", "Access-Control-Request-Method": "POST"},
     )
     assert resp.headers["access-control-allow-origin"] == "http://localhost:5173"
+
+
+def test_check_points_at_the_relationship_and_offers_a_fix():
+    schema = schema_json("ecommerce")
+    schema["tables"][0]["rows"] = 20  # customers
+    body = client.post("/api/schema/check", json={"schema": schema}).json()
+    assert body["valid"] is False
+    [error] = body["errors"]
+    assert error["relationship"] == 0 and error["fix"] == {"max_children": 40}
+    assert "customers -> orders" in error["message"]
+
+    schema["relationships"][0]["max_children"] = 40  # apply the suggested fix
+    assert client.post("/api/schema/check", json={"schema": schema}).json()["valid"] is True
+
+
+def test_removing_a_relationship_clears_the_error():
+    schema = schema_json("ecommerce")
+    schema["tables"][0]["rows"] = 20
+    schema["relationships"] = schema["relationships"][1:]  # drop customers -> orders
+    assert client.post("/api/schema/check", json={"schema": schema}).json()["valid"] is True
+    assert client.post("/api/generate", json={"schema": schema, "mode": "clean"}).status_code == 200
+
+
+def test_relationship_errors_say_which_relationship():
+    schema = schema_json("hospital")
+    schema["relationships"][1]["min_children"] = -1
+    error = client.post("/api/schema/check", json={"schema": schema}).json()["errors"][0]
+    assert error["relationship"] == 1 and error["field"] == "min_children"
+    assert {"table", "column", "field", "fix"} <= set(error)
+
+    schema = schema_json("hospital")
+    schema["relationships"][1]["child_table"] = "nope"
+    message = client.post("/api/schema/check", json={"schema": schema}).json()["errors"][0]["message"]
+    assert "doctors -> nope" in message and "unknown table 'nope'" in message
+
+
+def test_meta_explains_why_the_llm_is_unavailable(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.setattr(llm, "find_spec", lambda name: object())
+    status = client.get("/api/meta").json()["llm"]
+    assert status["available"] is False and "ANTHROPIC_API_KEY" in status["reason"]
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    assert client.get("/api/meta").json()["llm"] == {
+        "available": True, "model": llm.DEFAULT_MODEL, "reason": None
+    }

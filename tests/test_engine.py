@@ -7,6 +7,7 @@ from testdatacraft.engine import (
     CardinalityError,
     GenerationError,
     UniquenessError,
+    check_feasibility,
     generate,
     validate_data,
 )
@@ -189,3 +190,64 @@ def test_table_rows_and_head():
     rows = list(data["p"].rows())
     assert len(rows) == 10 and set(rows[0]) == {"id"}
     assert len(data["c"].head(3)) == 3
+
+
+def test_cardinality_issues_point_at_the_relationship_and_suggest_a_fix():
+    from testdatacraft.engine import cardinality_issues
+
+    too_few = parent_child(parents=10, children=5, lo=1, hi=10)
+    [issue] = cardinality_issues(too_few)
+    assert issue.relationship == 0 and issue.fix == {"min_children": 0}
+    assert "need >= 10" in issue.message and "remove the relationship" in issue.message
+
+    too_many = parent_child(parents=10, children=100, lo=0, hi=5)
+    [issue] = cardinality_issues(too_many)
+    assert issue.fix == {"max_children": 10} and "raise max children" in issue.message
+
+    assert cardinality_issues(parent_child()) == []
+
+
+def test_fix_cardinality_makes_the_schema_generate():
+    from testdatacraft.engine import fix_cardinality
+
+    schema = load_schema(EXAMPLES / "ecommerce.yaml")
+    data = schema.model_dump()
+    data["tables"][0]["rows"] = 20  # fewer customers than 800 orders can fit at max 8 each
+    squeezed = type(schema).model_validate(data)
+    assert check_feasibility(squeezed)  # the error the user ran into
+
+    fixed, notes = fix_cardinality(squeezed)
+    assert check_feasibility(fixed) == []
+    assert fixed.relationships[0].max_children == 40
+    assert notes == ["customers -> orders: max_children raised to 40"]
+    assert squeezed.relationships[0].max_children == 8  # original untouched
+    assert validate_data(fixed, generate(fixed, seed=1)) == []
+
+
+def test_fix_cardinality_lowers_a_minimum_when_children_shrink():
+    from testdatacraft.engine import fix_cardinality
+
+    fixed, notes = fix_cardinality(parent_child(parents=10, children=25, lo=3, hi=10))
+    assert fixed.relationships[0].min_children == 2
+    assert notes == ["p -> c: min_children lowered to 2"]
+
+
+def test_a_relationship_can_simply_be_removed():
+    schema = parent_child(parents=10, children=5, lo=1, hi=10)
+    assert check_feasibility(schema)
+    data = schema.model_dump()
+    data["relationships"] = []  # the foreign key column becomes an ordinary column
+    independent = type(schema).model_validate(data)
+    assert check_feasibility(independent) == []
+    assert generate(independent, seed=1)["c"].n_rows == 5
+
+
+def test_a_table_can_be_dropped_with_its_relationships():
+    schema = load_schema(EXAMPLES / "ecommerce.yaml")
+    data = schema.model_dump()
+    data["tables"] = [t for t in data["tables"] if t["name"] != "order_items"]
+    data["relationships"] = [
+        r for r in data["relationships"] if "order_items" not in (r["parent_table"], r["child_table"])
+    ]
+    smaller = type(schema).model_validate(data)
+    assert [t.name for t in generate(smaller, seed=1).values()] == ["customers", "products", "orders"]
