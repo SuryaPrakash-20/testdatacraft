@@ -195,4 +195,67 @@ describe("App", () => {
     await user.click(screen.getByRole("tab", { name: "yaml" }));
     expect(await screen.findByText(/name: hospital/)).toBeInTheDocument();
   });
+
+  it("fixes a row-limit error from the server with one click and then allows generating", async () => {
+    setup({
+      validation: (body) =>
+        body.schema.relationships[0].max_children < 40
+          ? { valid: false, total_rows: 1200, errors: [{ table: null, column: null, field: null, relationship: 0, fix: { max_children: 40 }, message: "patients -> appointments: appointments has 900 rows, but each of the 20 patients rows can have at most 8 appointments rows (max 160)." }] }
+          : { valid: true, errors: [], total_rows: 1200 },
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await loadHospital(user);
+    expect(await screen.findByText(/can have at most 8 appointments rows/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Generate data" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Fix row limits automatically" }));
+    await screen.findByText("valid");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Generate data" })).toBeEnabled());
+    expect(screen.queryByText(/can have at most/)).not.toBeInTheDocument();
+  });
+
+  it("lets you drop a relationship instead of fixing it", async () => {
+    const calls = setup({
+      validation: (body) =>
+        body.schema.relationships.length > 0
+          ? { valid: false, total_rows: 1200, errors: [{ table: null, column: null, field: null, relationship: 0, fix: { max_children: 40 }, message: "too many appointments" }] }
+          : { valid: true, errors: [], total_rows: 1200 },
+    });
+    const user = userEvent.setup();
+    render(<App />);
+    await loadHospital(user);
+    await screen.findByText("too many appointments");
+    await user.click(screen.getByRole("button", { name: "remove relationship patients to appointments" }));
+    await screen.findByText("valid");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Generate data" })).toBeEnabled());
+    const last = [...calls].reverse().find((c) => c.path === "/api/schema/check")!;
+    expect(last.body.schema.relationships).toEqual([]);
+  });
+
+  it("generates without a deleted table", async () => {
+    const calls = setup();
+    const user = userEvent.setup();
+    render(<App />);
+    await loadHospital(user);
+    await user.click(screen.getByRole("button", { name: "delete table appointments" }));
+    await user.click(screen.getByRole("button", { name: "confirm delete appointments" }));
+    await screen.findByText("valid");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Generate data" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Generate data" }));
+    await screen.findByRole("table", { name: "patients preview" });
+    const body = calls.find((c) => c.path === "/api/generate")!.body;
+    expect(body.schema.tables.map((t: { name: string }) => t.name)).toEqual(["patients"]);
+    expect(body.schema.relationships).toEqual([]);
+  });
+
+  it("tells you what is missing when the LLM is off", async () => {
+    setup({ meta: { ...meta, llm: { available: false, model: "m", reason: "the ANTHROPIC_API_KEY environment variable is not set" } } });
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText(/Pick a template/);
+    await user.click(screen.getByRole("tab", { name: "Describe" }));
+    const note = screen.getByRole("note");
+    expect(note).toHaveTextContent("The LLM is off: the ANTHROPIC_API_KEY environment variable is not set");
+    expect(note).toHaveTextContent("restart tdc serve");
+  });
 });

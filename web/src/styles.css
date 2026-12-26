@@ -58,3 +58,13 @@ pre.code { background: var(--bg); border: 1px solid var(--line); border-radius: 
 .empty, .boot { padding: 2rem; color: var(--muted); }
 .drift { margin: 0; padding-left: 1.2rem; }
 fieldset { border: 1px solid var(--line); border-radius: 6px; }
+
+.spacer { flex: 1; }
+.confirm { display: inline-flex; gap: .4rem; align-items: center; color: var(--bad); font-size: .85rem; }
+button.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
+.add-table { margin-bottom: 1rem; }
+.rel-block { border-bottom: 1px solid var(--line); padding-bottom: .4rem; margin-bottom: .5rem; }
+.rel-block.has-error { background: var(--bad-bg); border-radius: 6px; padding: .4rem; }
+.add-rel { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; margin-top: .6rem; }
+.add-rel label { display: flex; flex-direction: column; font-size: .8rem; color: var(--muted); gap: .2rem; }
+code { background: var(--bg); padding: 0 .25rem; border-radius: 4px; }

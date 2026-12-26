@@ -44,11 +44,18 @@ export interface Schema {
   relationships: Relationship[];
 }
 
+export interface RelationshipFix {
+  min_children?: number;
+  max_children?: number;
+}
+
 export interface FieldError {
   table: string | null;
   column: string | null;
   field: string | null;
   message: string;
+  relationship?: number | null;
+  fix?: RelationshipFix | null;
 }
 
 export interface Profile {
@@ -69,7 +76,7 @@ export interface Meta {
   column_types: ColumnType[];
   generators: { name: string; help: string }[];
   drift_ops: string[];
-  llm: { available: boolean; model: string };
+  llm: { available: boolean; model: string; reason?: string | null };
   limits: { max_total_rows: number; max_upload_bytes: number };
 }
 

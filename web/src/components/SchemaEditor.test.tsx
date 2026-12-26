@@ -118,3 +118,106 @@ describe("SchemaEditor", () => {
     expect(screen.getByLabelText("patients rows")).toBeInTheDocument();
   });
 });
+
+describe("tables and relationships", () => {
+  it("deletes a table after confirming, together with its relationships", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole("button", { name: "delete table appointments" }));
+    expect(screen.getByText("Delete appointments and its 1 relationship?")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "confirm delete appointments" }));
+    expect(screen.queryByRole("region", { name: "table appointments" })).not.toBeInTheDocument();
+    expect(screen.getByText("No relationships. Every table is generated on its own.")).toBeInTheDocument();
+  });
+
+  it("keeps the table when the delete is cancelled", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole("button", { name: "delete table patients" }));
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByRole("region", { name: "table patients" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "delete table patients" })).toBeInTheDocument();
+  });
+
+  it("adds a table that can be renamed", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole("button", { name: "Add table" }));
+    expect(card("new_table").getByText("(100 rows, 1 columns)")).toBeInTheDocument();
+    const name = screen.getByLabelText("name of table new_table");
+    await user.clear(name);
+    await user.type(name, "doctors");
+    expect(card("doctors").getByText("(100 rows, 1 columns)")).toBeInTheDocument();
+  });
+
+  it("does not accept a table name that is already used", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    const name = screen.getByLabelText("name of table patients");
+    await user.clear(name);
+    await user.click(name);
+    await user.paste("appointments"); // one change, so no valid half-typed name in between
+    expect(name).toHaveClass("bad");
+    expect(name).toHaveValue("appointments");
+    expect(screen.getByRole("region", { name: "table patients" })).toBeInTheDocument();
+    expect(card("patients").getByText("(300 rows, 3 columns)")).toBeInTheDocument();
+  });
+
+  it("removes a relationship but keeps the column", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole("button", { name: "remove relationship patients to appointments" }));
+    expect(screen.getByText("No relationships. Every table is generated on its own.")).toBeInTheDocument();
+    expect(screen.getByLabelText("appointments column 2 name")).toHaveValue("patient_id");
+  });
+
+  it("adds a relationship between existing columns", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole("button", { name: "remove relationship patients to appointments" }));
+    await user.click(screen.getByRole("button", { name: "Add relationship" }));
+    const form = within(screen.getByRole("group", { name: "add relationship" }));
+    expect(form.getByLabelText("parent table")).toHaveValue("patients");
+    expect(form.getByLabelText("parent column")).toHaveValue("patient_id");
+    expect(form.getByLabelText("child table")).toHaveValue("appointments");
+    expect(form.getByLabelText("child column")).toHaveValue("patient_id");
+    await user.click(form.getByRole("button", { name: "Add" }));
+    expect(screen.getByText("patients.patient_id → appointments.patient_id")).toBeInTheDocument();
+  });
+
+  it("cannot add a relationship when the child has no free column of that type", async () => {
+    const user = userEvent.setup();
+    render(<Harness />);
+    await user.click(screen.getByRole("button", { name: "Add relationship" }));
+    const form = within(screen.getByRole("group", { name: "add relationship" }));
+    expect(form.getByRole("button", { name: "Add" })).toBeDisabled();
+    expect(form.getByText(/needs a free column of type uuid/)).toBeInTheDocument();
+  });
+
+  it("offers a fix next to a row-limit error and applies it", async () => {
+    const user = userEvent.setup();
+    const errors: FieldError[] = [
+      { table: null, column: null, field: null, relationship: 0, fix: { max_children: 40 },
+        message: "patients -> appointments: appointments has 900 rows, but each of the 20 patients rows can have at most 8 appointments rows" },
+    ];
+    render(<Harness errors={errors} />);
+    expect(screen.getByText(/can have at most 8 appointments rows/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "fix relationship patients to appointments" }));
+    expect(screen.getByLabelText("appointments max children")).toHaveValue(40);
+  });
+
+  it("fixes every row-limit error at once", async () => {
+    const user = userEvent.setup();
+    const errors: FieldError[] = [
+      { table: null, column: null, field: null, relationship: 0, fix: { max_children: 33 }, message: "too many rows" },
+    ];
+    render(<Harness errors={errors} />);
+    await user.click(screen.getByRole("button", { name: "Fix row limits automatically" }));
+    expect(screen.getByLabelText("appointments max children")).toHaveValue(33);
+  });
+
+  it("shows no fix button when nothing can be fixed", () => {
+    render(<Harness />);
+    expect(screen.queryByRole("button", { name: "Fix row limits automatically" })).not.toBeInTheDocument();
+  });
+});

@@ -118,7 +118,7 @@ export default function App() {
                 <span className="hint"> {validation ? (validation.valid ? "valid" : "needs fixes") : "checking..."}</span>
               </div>
               {notes.length > 0 && <ul className="notes">{notes.map((n, i) => <li key={i}>{n}</li>)}</ul>}
-              {errors.filter((e) => !e.table).map((e, i) => <p key={i} role="alert" className="error">{e.message}</p>)}
+              {errors.filter((e) => !e.table && e.relationship == null).map((e, i) => <p key={i} role="alert" className="error">{e.message}</p>)}
               <SchemaEditor schema={schema} onChange={setSchema} errors={errors} meta={meta} />
 
               <div className="tabs results-tabs" role="tablist">

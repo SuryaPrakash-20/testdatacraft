@@ -1,4 +1,4 @@
-import type { Column, ColumnType, Mode, Meta, Schema, Settings } from "./types";
+import type { Column, ColumnType, FieldError, Meta, Mode, Relationship, RelationshipFix, Schema, Settings, Table } from "./types";
 
 // Pure helpers: every edit returns a new schema, so the screen can always be derived from it.
 
@@ -64,6 +64,72 @@ export function updateRelationship(
   patch: { min_children?: number; max_children?: number },
 ): Schema {
   return { ...s, relationships: s.relationships.map((r, i) => (i === index ? { ...r, ...patch } : r)) };
+}
+
+export function addTable(s: Schema): Schema {
+  const name = uniqueName(s.tables.map((t) => t.name), "new_table");
+  const key: Column = { name: `${name}_id`, type: "uuid", generator: null, params: {}, primary_key: true };
+  return { ...s, tables: [...s.tables, { name, rows: 100, columns: [key] }] };
+}
+
+/** Removes the table and every relationship that mentions it. */
+export function removeTable(s: Schema, name: string): Schema {
+  return {
+    ...s,
+    tables: s.tables.filter((t) => t.name !== name),
+    relationships: s.relationships.filter((r) => r.parent_table !== name && r.child_table !== name),
+  };
+}
+
+export function canRenameTable(s: Schema, oldName: string, newName: string): boolean {
+  const clean = newName.trim();
+  return clean !== "" && (clean === oldName || !s.tables.some((t) => t.name === clean));
+}
+
+export function renameTable(s: Schema, oldName: string, newName: string): Schema {
+  const clean = newName.trim();
+  if (clean === oldName || !canRenameTable(s, oldName, newName)) return s;
+  return {
+    ...s,
+    tables: s.tables.map((t) => (t.name === oldName ? { ...t, name: clean } : t)),
+    relationships: s.relationships.map((r) => ({
+      ...r,
+      parent_table: r.parent_table === oldName ? clean : r.parent_table,
+      child_table: r.child_table === oldName ? clean : r.child_table,
+    })),
+  };
+}
+
+/** Removing a relationship turns its child column into an ordinary column. */
+export function removeRelationship(s: Schema, index: number): Schema {
+  return { ...s, relationships: s.relationships.filter((_, i) => i !== index) };
+}
+
+export function addRelationship(s: Schema, rel: Relationship): Schema {
+  return { ...s, relationships: [...s.relationships, { min_children: 0, max_children: 10, ...rel }] };
+}
+
+/** Columns a child can point at: primary keys and unique columns. */
+export const parentKeyColumns = (t: Table | undefined): Column[] =>
+  (t?.columns ?? []).filter((c) => c.primary_key || c.unique);
+
+/** Columns of the child table that can become a foreign key to a parent column of this type. */
+export function childColumnOptions(s: Schema, childTable: string, type: ColumnType): Column[] {
+  const used = new Set(s.relationships.filter((r) => r.child_table === childTable).map((r) => r.child_column));
+  const table = s.tables.find((t) => t.name === childTable);
+  return (table?.columns ?? []).filter((c) => c.type === type && !c.primary_key && !used.has(c.name));
+}
+
+export function applyFix(s: Schema, index: number, fix: RelationshipFix): Schema {
+  return updateRelationship(s, index, fix);
+}
+
+/** Apply the server's suggested fix for every relationship that has one. */
+export function applyAllFixes(s: Schema, errors: FieldError[]): Schema {
+  return errors.reduce(
+    (acc, e) => (e.relationship != null && e.fix ? applyFix(acc, e.relationship, e.fix) : acc),
+    s,
+  );
 }
 
 export function parseParams(text: string): { ok: true; value: Record<string, unknown> } | { ok: false; error: string } {

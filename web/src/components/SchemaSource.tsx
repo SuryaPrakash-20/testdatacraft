@@ -65,6 +65,12 @@ export function SchemaSource({ meta, onSchema }: Props) {
             <input type="checkbox" checked={useLlm} onChange={(e) => setUseLlm(e.target.checked)} />
             Use the LLM {meta.llm.available ? `(${meta.llm.model})` : "(not configured, closest template is used)"}
           </label>
+          {!meta.llm.available && meta.llm.reason && (
+            <p className="hint" role="note">
+              The LLM is off: {meta.llm.reason}. To turn it on: run <code>python -m pip install anthropic</code>, set
+              the <code>ANTHROPIC_API_KEY</code> environment variable, then restart <code>tdc serve</code>.
+            </p>
+          )}
           <p className="hint">Only this description is sent to the model, never your data.</p>
           <button type="button" disabled={busy || !description.trim()} onClick={() => run(async () => {
             const s = await api.suggest(description, useLlm);
