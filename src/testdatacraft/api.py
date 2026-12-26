@@ -74,14 +74,18 @@ class SuggestBody(BaseModel):
 # ---------------------------------------------------------------- helpers
 
 
-def _label(raw: dict[str, Any], loc: tuple[Any, ...]) -> dict[str, str | None]:
+def _label(raw: dict[str, Any], loc: tuple[Any, ...]) -> dict[str, Any]:
     """Translate a pydantic error location like tables.1.columns.2.null_pct into names."""
-    table = column = field = None
+    table = column = field = relationship = None
     node: Any = raw
     i = 0
     while i < len(loc):
         part = loc[i]
         following = loc[i + 1] if i + 1 < len(loc) else None
+        if part == "relationships" and isinstance(following, int):
+            relationship = following
+            i += 2
+            continue
         if part in ("tables", "columns") and isinstance(following, int):
             try:
                 node = node[part][following]
@@ -97,14 +101,16 @@ def _label(raw: dict[str, Any], loc: tuple[Any, ...]) -> dict[str, str | None]:
         if not isinstance(part, int):
             field = str(part)
         i += 1
-    return {"table": table, "column": column, "field": field}
+    return {"table": table, "column": column, "field": field, "relationship": relationship}
 
 
 def friendly_errors(raw: dict[str, Any], exc: ValidationError) -> list[dict[str, Any]]:
     out = []
     for err in exc.errors():
         where = _label(raw, tuple(err["loc"]))
-        out.append({**where, "message": str(err["msg"]).removeprefix("Value error, ")})
+        out.append(
+            {**where, "fix": None, "message": str(err["msg"]).removeprefix("Value error, ")}
+        )
     return out
 
 
@@ -203,7 +209,7 @@ def create_app(web_dir: Path | None = None) -> FastAPI:
                 {"name": name, "help": llm.GENERATOR_HELP.get(name, "")} for name in GENERATORS
             ],
             "drift_ops": list(ALL_OPS),
-            "llm": {"available": llm.llm_available(), "model": llm.DEFAULT_MODEL},
+            "llm": llm.llm_status(),
             "limits": {"max_total_rows": MAX_TOTAL_ROWS, "max_upload_bytes": MAX_UPLOAD_BYTES},
         }
 
@@ -219,10 +225,10 @@ def create_app(web_dir: Path | None = None) -> FastAPI:
             schema = SchemaSpec.model_validate(body.spec)
         except ValidationError as exc:
             return {"valid": False, "errors": friendly_errors(body.spec, exc), "total_rows": 0}
-        problem = service.check_schema(schema)
-        errors = (
-            [{"table": None, "column": None, "field": None, "message": problem}] if problem else []
-        )
+        errors = [
+            {"table": None, "column": None, "field": None, **issue}
+            for issue in service.check_schema_issues(schema)
+        ]
         return {"valid": not errors, "errors": errors, "total_rows": service.total_rows(schema)}
 
     @app.post("/api/schema/yaml")

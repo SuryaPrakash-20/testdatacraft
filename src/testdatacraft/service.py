@@ -1,10 +1,8 @@
-"""UI-independent helpers used by the web app (and testable without Streamlit)."""
+"""Helpers shared by the REST API: loading, checking, generating and zipping."""
 
 from __future__ import annotations
 
 import io
-import json
-import math
 import tempfile
 import zipfile
 from dataclasses import dataclass
@@ -14,21 +12,20 @@ from typing import Any
 
 import yaml
 
-from . import templates
 from .drift import export_drift, run_drift
 from .engine import (
     GeneratedData,
     GeneratedTable,
+    cardinality_issues,
     check_feasibility,
     generate,
 )
 from .exporters import ExportOptions, export_dataset
-from .generators import GENERATORS
 from .infer import infer_from_csvs, schema_to_yaml
 from .layers import Manifest
 from .profiles import Settings, resolve_settings, scale_schema
 from .quality import apply_quality
-from .schema import ColumnSpec, ColumnType, SchemaSpec, load_schema_from_dict
+from .schema import SchemaSpec, load_schema_from_dict
 
 
 @dataclass
@@ -73,123 +70,31 @@ def infer_from_uploads(files: list[tuple[str, bytes]], name: str = "inferred") -
         return infer_from_csvs(name, paths)
 
 
-# ---------------------------------------------------------------- editing columns
-
-EDITOR_FIELDS = [
-    "name", "type", "generator", "params", "primary_key", "unique", "nullable", "null_pct",
-    "dirty_pct",
-]
-
-
-def table_to_editor_rows(table: Any) -> list[dict[str, Any]]:
-    return [
-        {
-            "name": c.name,
-            "type": c.type.value,
-            "generator": c.generator or "",
-            "params": json.dumps(c.params) if c.params else "",
-            "primary_key": c.primary_key,
-            "unique": c.unique,
-            "nullable": c.nullable,
-            "null_pct": c.null_pct,
-            "dirty_pct": c.dirty_pct,
-        }
-        for c in table.columns
-    ]
-
-
-def _clean(value: Any) -> Any:
-    if value is None or (isinstance(value, float) and math.isnan(value)):
-        return None
-    return value
-
-
-def editor_rows_to_columns(rows: list[dict[str, Any]]) -> list[ColumnSpec]:
-    """Turn edited table rows back into validated column specs (clear errors per row)."""
-    columns = []
-    for i, raw in enumerate(rows, start=1):
-        row = {k: _clean(v) for k, v in raw.items()}
-        label = f"column {i} ('{row.get('name') or ''}')"
-        name = str(row.get("name") or "").strip()
-        if not name:
-            raise ValueError(f"column {i}: name is required")
-        try:
-            type_ = ColumnType(str(row.get("type") or "").strip())
-        except ValueError:
-            raise ValueError(
-                f"{label}: type must be one of {', '.join(t.value for t in ColumnType)}"
-            ) from None
-        generator = str(row.get("generator") or "").strip() or None
-        if generator and generator not in GENERATORS:
-            raise ValueError(f"{label}: unknown generator '{generator}'")
-        params_text = str(row.get("params") or "").strip()
-        try:
-            params = json.loads(params_text) if params_text else {}
-        except json.JSONDecodeError as exc:
-            raise ValueError(f"{label}: params must be valid JSON ({exc.msg})") from None
-        if not isinstance(params, dict):
-            raise ValueError(f"{label}: params must be a JSON object")
-        try:
-            columns.append(
-                ColumnSpec(
-                    name=name,
-                    type=type_,
-                    generator=generator,
-                    params=params,
-                    primary_key=bool(row.get("primary_key") or False),
-                    unique=bool(row.get("unique") or False),
-                    nullable=bool(row.get("nullable") or False),
-                    null_pct=float(row.get("null_pct") or 0),
-                    dirty_pct=float(row.get("dirty_pct") or 0),
-                )
-            )
-        except ValueError as exc:
-            raise ValueError(f"{label}: {_describe(exc)}") from None
-    return columns
-
-
-def _describe(exc: Exception) -> str:
-    """One readable line from a pydantic validation error (or any other ValueError)."""
-    errors = getattr(exc, "errors", None)
-    if not callable(errors):
-        return str(exc)
-    parts = []
-    for err in errors():
-        message = str(err["msg"]).removeprefix("Value error, ")
-        field = ".".join(str(x) for x in err["loc"] if not isinstance(x, int))
-        parts.append(f"{field}: {message}" if field else message)
-    return "; ".join(parts) or "invalid value"
-
-
-def with_edited_table(
-    schema: SchemaSpec, table_name: str, rows: int, columns: list[ColumnSpec]
-) -> SchemaSpec:
-    """Return a new, fully validated schema with one table replaced."""
-    data = schema.model_dump()
-    for table in data["tables"]:
-        if table["name"] == table_name:
-            table["rows"] = rows
-            table["columns"] = [c.model_dump() for c in columns]
+def check_schema_issues(schema: SchemaSpec) -> list[dict[str, Any]]:
+    """Problems that would stop generation, as data. Relationship problems carry the index of
+    the relationship and a `fix` (the min or max children value that would make it work)."""
+    cardinality = cardinality_issues(schema)
+    if cardinality:
+        return [
+            {"relationship": i.relationship, "message": i.message, "fix": i.fix}
+            for i in cardinality
+        ]
     try:
-        return SchemaSpec.model_validate(data)
+        tiny = scale_schema(schema, 0.05)
     except ValueError as exc:
-        raise ValueError(f"table '{table_name}': {_describe(exc)}") from None
+        message = f"could not run the quick check: {exc}"
+        return [{"relationship": None, "message": message, "fix": None}]
+    try:
+        generate(tiny, seed=0)
+    except (ValueError, KeyError) as exc:
+        return [{"relationship": None, "message": str(exc).strip("\'\""), "fix": None}]
+    return []
 
 
 def check_schema(schema: SchemaSpec) -> str | None:
     """Cheap dry run on a tiny copy of the schema. Returns an error message, or None if fine."""
-    problems = check_feasibility(schema)
-    if problems:
-        return "; ".join(problems)
-    try:
-        tiny = scale_schema(schema, 0.05)
-    except ValueError as exc:
-        return f"could not run the quick check: {exc}"
-    try:
-        generate(tiny, seed=0)
-    except (ValueError, KeyError) as exc:
-        return str(exc).strip("'\"")
-    return None
+    issues = check_schema_issues(schema)
+    return "; ".join(i["message"] for i in issues) if issues else None
 
 
 # ---------------------------------------------------------------- generating
@@ -270,10 +175,6 @@ def display_columns(table: GeneratedTable, n: int = 20) -> dict[str, list[Any]]:
         else:
             out[name] = [None if v is None else str(v) for v in head]
     return out
-
-
-def template_schema(name: str) -> SchemaSpec:
-    return templates.load_template(name)
 
 
 def schema_yaml(schema: SchemaSpec) -> str:

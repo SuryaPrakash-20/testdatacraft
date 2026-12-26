@@ -97,11 +97,12 @@ class SchemaSpec(BaseModel):
                 (rel.parent_table, rel.parent_column),
                 (rel.child_table, rel.child_column),
             ):
+                where = f"relationship {rel.parent_table} -> {rel.child_table}"
                 if table_name not in names:
-                    raise ValueError(f"relationship references unknown table '{table_name}'")
+                    raise ValueError(f"{where} references unknown table '{table_name}'")
                 if not self.table(table_name).has_column(col_name):
                     raise ValueError(
-                        f"relationship references unknown column '{table_name}.{col_name}'"
+                        f"{where} references unknown column '{table_name}.{col_name}'"
                     )
             if rel.parent_table == rel.child_table:
                 raise ValueError(f"self-reference on '{rel.parent_table}' is not supported yet")

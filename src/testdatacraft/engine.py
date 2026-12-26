@@ -8,6 +8,7 @@ min_children and max_children children.
 
 from __future__ import annotations
 
+import math
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from dataclasses import dataclass
@@ -112,22 +113,78 @@ def _check_relationships(schema: SchemaSpec) -> None:
         seen_fk.add(key)
 
 
+@dataclass
+class CardinalityIssue:
+    """A relationship whose row counts cannot satisfy its min/max children."""
+
+    relationship: int
+    message: str
+    fix: dict[str, int]  # the min_children or max_children value that would make it work
+
+
+def _cardinality_issue(
+    index: int, rel: Relationship, parents: int, n_rows: int
+) -> CardinalityIssue | None:
+    lo, hi = rel.min_children, rel.max_children
+    label = f"{rel.parent_table} -> {rel.child_table}"
+    if n_rows < parents * lo:
+        return CardinalityIssue(
+            index,
+            f"{label}: {rel.child_table} has {n_rows} rows, but each of the {parents} "
+            f"{rel.parent_table} rows needs at least {lo} {rel.child_table} rows "
+            f"(need >= {parents * lo}). Add rows to {rel.child_table}, lower min children, "
+            "or remove the relationship.",
+            {"min_children": n_rows // parents},
+        )
+    if n_rows > parents * hi:
+        return CardinalityIssue(
+            index,
+            f"{label}: {rel.child_table} has {n_rows} rows, but each of the {parents} "
+            f"{rel.parent_table} rows can have at most {hi} {rel.child_table} rows "
+            f"(max {parents * hi}). Remove rows from {rel.child_table}, raise max children, "
+            "or remove the relationship.",
+            {"max_children": math.ceil(n_rows / parents)},
+        )
+    return None
+
+
+def cardinality_issues(schema: SchemaSpec) -> list[CardinalityIssue]:
+    """Row counts versus min/max children for every relationship, without generating."""
+    issues = []
+    for i, rel in enumerate(schema.relationships):
+        parents = schema.table(rel.parent_table).rows
+        n = schema.table(rel.child_table).rows
+        issue = _cardinality_issue(i, rel, parents, n)
+        if issue:
+            issues.append(issue)
+    return issues
+
+
+def fix_cardinality(schema: SchemaSpec) -> tuple[SchemaSpec, list[str]]:
+    """Widen min/max children just enough for the current row counts. Returns the fixed
+    schema and a note per change."""
+    fixed = schema.model_copy(deep=True)
+    notes = []
+    for issue in cardinality_issues(fixed):
+        rel = fixed.relationships[issue.relationship]
+        label = f"{rel.parent_table} -> {rel.child_table}"
+        if "min_children" in issue.fix:
+            rel.min_children = issue.fix["min_children"]
+            notes.append(f"{label}: min_children lowered to {rel.min_children}")
+        else:
+            rel.max_children = issue.fix["max_children"]
+            notes.append(f"{label}: max_children raised to {rel.max_children}")
+    return fixed, notes
+
+
 def _assign_children(
     parent_values: list[Any], n_rows: int, rel: Relationship, rng: Any
 ) -> list[Any]:
     parents = len(parent_values)
     lo, hi = rel.min_children, rel.max_children
-    label = f"{rel.parent_table} -> {rel.child_table}"
-    if n_rows < parents * lo:
-        raise CardinalityError(
-            f"{label}: {rel.child_table} has {n_rows} rows but {parents} parents each need at "
-            f"least {lo} children (need >= {parents * lo} rows)"
-        )
-    if n_rows > parents * hi:
-        raise CardinalityError(
-            f"{label}: {rel.child_table} has {n_rows} rows but {parents} parents can have at "
-            f"most {hi} children each (max {parents * hi} rows)"
-        )
+    issue = _cardinality_issue(0, rel, parents, n_rows)
+    if issue:
+        raise CardinalityError(issue.message)
 
     counts = [lo] * parents
     remaining = n_rows - parents * lo
@@ -207,19 +264,4 @@ def validate_data(schema: SchemaSpec, data: GeneratedData) -> list[str]:
 
 def check_feasibility(schema: SchemaSpec) -> list[str]:
     """Check the declared row counts against min/max_children without generating anything."""
-    problems: list[str] = []
-    for rel in schema.relationships:
-        parents = schema.table(rel.parent_table).rows
-        n = schema.table(rel.child_table).rows
-        label = f"{rel.parent_table} -> {rel.child_table}"
-        if n < parents * rel.min_children:
-            problems.append(
-                f"{label}: {rel.child_table} has {n} rows but {parents} parents need at least "
-                f"{rel.min_children} children each (need >= {parents * rel.min_children})"
-            )
-        if n > parents * rel.max_children:
-            problems.append(
-                f"{label}: {rel.child_table} has {n} rows but {parents} parents can have at most "
-                f"{rel.max_children} children each (max {parents * rel.max_children})"
-            )
-    return problems
+    return [issue.message for issue in cardinality_issues(schema)]

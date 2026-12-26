@@ -11,7 +11,6 @@ Only the description text is sent to the model. No data and no sample files are 
 from __future__ import annotations
 
 import json
-import math
 import os
 import re
 from dataclasses import dataclass, field
@@ -19,6 +18,7 @@ from importlib.util import find_spec
 from typing import Any
 
 from . import templates
+from .engine import fix_cardinality
 from .generators import GENERATORS
 from .schema import ColumnType, SchemaSpec
 
@@ -73,8 +73,22 @@ class Suggestion:
     template: str | None = None
 
 
+def llm_status() -> dict[str, Any]:
+    """Whether the LLM can be used, and if not, exactly what is missing."""
+    reason = None
+    if find_spec("anthropic") is None:
+        reason = "the anthropic package is not installed"
+    elif not os.environ.get("ANTHROPIC_API_KEY"):
+        reason = "the ANTHROPIC_API_KEY environment variable is not set"
+    return {
+        "available": reason is None,
+        "model": os.environ.get("TDC_LLM_MODEL", DEFAULT_MODEL),
+        "reason": reason,
+    }
+
+
 def llm_available() -> bool:
-    return find_spec("anthropic") is not None and bool(os.environ.get("ANTHROPIC_API_KEY"))
+    return bool(llm_status()["available"])
 
 
 SYSTEM_PROMPT = """You design relational test-data schemas for ETL pipeline testing.
@@ -152,17 +166,8 @@ def normalize_schema(schema: SchemaSpec) -> tuple[SchemaSpec, list[str]]:
         if table.rows > MAX_ROWS:
             notes.append(f"{table.name}: rows capped at {MAX_ROWS:,}")
             table.rows = MAX_ROWS
-    for rel in fixed.relationships:
-        parents = fixed.table(rel.parent_table).rows
-        children = fixed.table(rel.child_table).rows
-        low = math.floor(children / parents)
-        high = math.ceil(children / parents)
-        if rel.min_children > low:
-            notes.append(f"{rel.parent_table} -> {rel.child_table}: min_children lowered to {low}")
-            rel.min_children = low
-        if rel.max_children < high:
-            notes.append(f"{rel.parent_table} -> {rel.child_table}: max_children raised to {high}")
-            rel.max_children = high
+    fixed, fixes = fix_cardinality(fixed)
+    notes += fixes
     return fixed, notes
 
 
@@ -297,8 +302,7 @@ def suggest(
             notes.append(f"LLM suggestion failed ({exc}); showing the closest template instead.")
     elif use_llm:
         notes.append(
-            "No LLM configured (set ANTHROPIC_API_KEY and install anthropic), "
-            "so the closest template is used."
+            f"No LLM configured: {llm_status()['reason']}. Showing the closest template instead."
         )
     name = suggest_template(description)
     if name is None:
