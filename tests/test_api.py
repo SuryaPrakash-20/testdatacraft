@@ -95,8 +95,7 @@ def test_suggest_without_llm_uses_a_template(monkeypatch):
     ).json()
     assert body["source"] == "template" and body["template"] == "ecommerce"
     assert body["schema"]["name"] == "ecommerce" and body["notes"]
-    miss = client.post("/api/schema/suggest", json={"description": "xyzzy plugh"})
-    assert miss.status_code == 400 and "no template matches" in miss.json()["detail"]
+    assert {a["name"] for a in body["alternatives"]} <= {t["name"] for t in client.get("/api/meta").json()["templates"]}
     assert client.post("/api/schema/suggest", json={"description": ""}).status_code == 422
 
 
@@ -274,3 +273,98 @@ def test_meta_explains_why_the_llm_is_unavailable(monkeypatch):
     assert client.get("/api/meta").json()["llm"] == {
         "available": True, "model": llm.DEFAULT_MODEL, "reason": None
     }
+
+
+def test_no_matching_template_is_not_a_dead_end():
+    resp = client.post("/api/schema/suggest", json={"description": "xyzzy plugh"})
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["schema"] is None and body["source"] == "none"
+    assert "no template matches" in body["notes"][0]
+    names = {a["name"] for a in body["alternatives"]}
+    assert {"hospital", "banking", "ecommerce"} <= names
+    assert all(a["description"] for a in body["alternatives"])
+
+
+def test_suggest_lists_other_close_templates(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    body = client.post(
+        "/api/schema/suggest",
+        json={"description": "a clinic with patients and doctors that also runs an online store"},
+    ).json()
+    alternatives = [a["name"] for a in body["alternatives"]]
+    assert body["template"] != alternatives[0]
+    assert {body["template"], *alternatives} >= {"hospital", "ecommerce"}
+
+
+def generate_request(**changes):
+    return {"schema": schema_json("hospital"), "mode": "clean", "seed": 5, "preview_rows": 3, **changes}
+
+
+def test_rows_endpoint_pages_through_a_table():
+    first = client.post("/api/generate", json=generate_request()).json()
+    rid = first["result_id"]
+    page1 = client.get("/api/rows", params={"result_id": rid, "table": "patients", "limit": 100}).json()
+    assert page1["total"] == 300 and page1["offset"] == 0 and len(page1["rows"]) == 100
+    assert page1["columns"] == first["tables"][0]["columns"]
+    assert page1["rows"][:3] == first["tables"][0]["preview"]  # same rows as the preview
+
+    page2 = client.get("/api/rows", params={"result_id": rid, "table": "patients", "offset": 100, "limit": 100}).json()
+    page3 = client.get("/api/rows", params={"result_id": rid, "table": "patients", "offset": 200, "limit": 100}).json()
+    ids = [r["patient_id"] for p in (page1, page2, page3) for r in p["rows"]]
+    assert len(ids) == 300 and len(set(ids)) == 300
+
+    last = client.get("/api/rows", params={"result_id": rid, "table": "patients", "offset": 290, "limit": 50}).json()
+    assert len(last["rows"]) == 10
+    beyond = client.get("/api/rows", params={"result_id": rid, "table": "patients", "offset": 900}).json()
+    assert beyond["rows"] == [] and beyond["total"] == 300
+
+
+def test_pages_match_the_downloaded_files():
+    request = generate_request(preview_rows=1)
+    rid = client.post("/api/generate", json=request).json()["result_id"]
+    rows = client.get("/api/rows", params={"result_id": rid, "table": "doctors", "limit": 500}).json()["rows"]
+    zipped = client.post("/api/download", json=request)
+    lines = zipfile.ZipFile(io.BytesIO(zipped.content)).read("doctors.csv").decode().splitlines()
+    assert [line.split(",")[0] for line in lines[1:]] == [r["doctor_id"] for r in rows]
+
+
+def test_same_request_gives_the_same_result_id_and_settings_change_it():
+    a = client.post("/api/generate", json=generate_request()).json()["result_id"]
+    b = client.post("/api/generate", json=generate_request(preview_rows=50, format="jsonl")).json()["result_id"]
+    assert a == b  # preview size and file format do not change the data
+    assert client.post("/api/generate", json=generate_request(seed=6)).json()["result_id"] != a
+    assert client.post("/api/generate", json=generate_request(mode="mixed")).json()["result_id"] != a
+
+
+def test_repeat_requests_reuse_the_generated_data(monkeypatch):
+    from testdatacraft import service
+
+    calls = []
+    real = service.run_generation
+    monkeypatch.setattr(service, "run_generation", lambda *a, **k: calls.append(1) or real(*a, **k))
+    fresh = TestClient(create_app(web_dir=None))
+    request = generate_request(seed=77)
+    fresh.post("/api/generate", json=request)
+    fresh.post("/api/generate", json=request)
+    fresh.post("/api/download", json=request)
+    assert len(calls) == 1
+
+
+def test_rows_errors():
+    rid = client.post("/api/generate", json=generate_request()).json()["result_id"]
+    gone = client.get("/api/rows", params={"result_id": "nope", "table": "patients"})
+    assert gone.status_code == 404 and "generate again" in gone.json()["detail"]
+    bad = client.get("/api/rows", params={"result_id": rid, "table": "nope"})
+    assert bad.status_code == 400 and "unknown table" in bad.json()["detail"]
+    assert client.get("/api/rows", params={"result_id": rid, "table": "patients", "limit": 501}).status_code == 422
+    assert client.get("/api/rows", params={"result_id": rid, "table": "patients", "offset": -1}).status_code == 422
+
+
+def test_old_results_are_dropped_when_the_row_budget_is_used():
+    small = TestClient(create_app(web_dir=None, cache_rows=2500))  # one hospital result is 1,925 rows
+    first = small.post("/api/generate", json=generate_request(seed=1)).json()["result_id"]
+    assert small.get("/api/rows", params={"result_id": first, "table": "patients"}).status_code == 200
+    second = small.post("/api/generate", json=generate_request(seed=2)).json()["result_id"]
+    assert small.get("/api/rows", params={"result_id": second, "table": "patients"}).status_code == 200
+    assert small.get("/api/rows", params={"result_id": first, "table": "patients"}).status_code == 404

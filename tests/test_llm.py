@@ -252,3 +252,43 @@ def test_fallback_note_says_why(monkeypatch):
     monkeypatch.setattr(llm, "find_spec", lambda name: None)
     result = llm.suggest("online store for shoes")
     assert any("No LLM configured: the anthropic package is not installed" in n for n in result.notes)
+
+
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("patients and doctors", "hospital"),                 # plurals
+        ("a hospitel with doctors", "hospital"),              # typo
+        ("resturant with menu and meals", "food_delivery"),   # typo
+        ("we ship parcels with our trucks", "logistics"),
+        ("students enrolled in courses at our academy", "education"),
+        ("employees, payroll and leave", "hr"),
+    ],
+)
+def test_matching_handles_plurals_and_typos(text, expected):
+    assert llm.rank_templates(text)[0][0] == expected
+
+
+def test_ranking_orders_by_score_and_skips_non_matches():
+    ranked = llm.rank_templates("online store with a payments wallet and a loan product")
+    names = [n for n, _ in ranked]
+    assert names[0] in {"ecommerce", "banking"} and len(names) >= 2
+    assert [score for _, score in ranked] == sorted((s for _, s in ranked), reverse=True)
+    assert llm.rank_templates("xyzzy plugh") == []
+
+
+def test_no_match_raises_with_the_templates_to_choose_from(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    with pytest.raises(llm.NoTemplateMatch) as caught:
+        llm.suggest("xyzzy plugh", use_llm=False)
+    assert isinstance(caught.value, ValueError)  # the CLI keeps reporting it as an error
+    assert set(caught.value.alternatives) == set(templates.available())
+    assert "empty schema" in str(caught.value)
+
+
+def test_suggestion_lists_the_other_close_templates():
+    result = llm.suggest(
+        "a clinic with patients and doctors that also runs an online store", use_llm=False
+    )
+    assert result.template not in result.alternatives and result.alternatives
+    assert {result.template, *result.alternatives} >= {"hospital", "ecommerce"}

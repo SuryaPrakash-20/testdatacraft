@@ -132,7 +132,9 @@ With an API key the language model designs the schema (tables, columns, generato
 relationships). It never produces data: the seeded engine does, so output stays valid and
 reproducible. The answer is validated, row counts and cardinalities are corrected, and one
 repair attempt is made if it is unusable. Without a key, or if the model fails, the closest
-built-in template is used instead.
+built-in template is used instead (matching ignores plurals and small typos). If nothing fits,
+the web app lists the templates to pick from and offers an empty schema to build by hand, so
+it is never a dead end.
 
 ```bash
 python -m pip install -e ".[llm]"
@@ -163,11 +165,13 @@ cd web && npm install && npm run build && cd ..
 tdc serve                     # open http://127.0.0.1:8000
 ```
 
-The API is stateless (every request carries the schema), and `tdc serve` also serves the
-built React app. The app has a template picker, a "describe your business" box, YAML and
+Every API request carries the schema; the server only keeps the last few generated results in
+memory (bounded by total rows) so the Data tab can page through them. `tdc serve` also serves
+the built React app. The app has a template picker, a "describe your business" box, YAML and
 sample-CSV import, an editable schema grid whose table headings follow your row and column
 edits, live validation with errors shown on the right table and column, generate with a
-preview of every table, the manifest, schema drift batches and YAML export.
+paginated preview of every table (page size, first/last, go to page; row numbers match the
+manifest), the manifest, schema drift batches and YAML export.
 
 Tables and relationships are editable too: add, rename or delete a table, add or remove a
 relationship (removing one turns its foreign key column into an ordinary column), and when

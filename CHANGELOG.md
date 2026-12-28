@@ -13,6 +13,11 @@
   to resolve them)
 - The API reports which relationship an error belongs to and the fix; `/api/meta` says why the
   LLM is unavailable
+- Data preview is paginated (`GET /api/rows`): first/previous/next/last, page numbers, rows per
+  page; the server keeps the last few results in memory for this. Row numbers start at 0, like
+  the manifest
+- Schema suggestion is never a dead end: template matching handles plurals and typos and ranks
+  the closest templates; with no match the app offers the templates and an empty schema
 - Removed: the Streamlit app and `tdc ui`. The web app is now React on FastAPI only
 
 ## 0.1.0
