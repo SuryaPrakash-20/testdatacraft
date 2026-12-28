@@ -68,3 +68,7 @@ button.danger { background: var(--bad); border-color: var(--bad); color: #fff; }
 .add-rel { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; margin-top: .6rem; }
 .add-rel label { display: flex; flex-direction: column; font-size: .8rem; color: var(--muted); gap: .2rem; }
 code { background: var(--bg); padding: 0 .25rem; border-radius: 4px; }
+.pager { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; margin-top: .6rem; font-size: .85rem; }
+.pager input[type="number"] { width: 4.5rem; }
+.muted { color: var(--muted); }
+.choices { border-top: 1px solid var(--line); padding-top: .5rem; }

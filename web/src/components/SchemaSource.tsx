@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api";
-import type { Meta, Schema } from "../types";
+import { emptySchema } from "../schemaState";
+import type { Meta, Schema, TemplateChoice } from "../types";
 
 type Tab = "template" | "describe" | "yaml" | "csv";
 
@@ -16,6 +17,7 @@ export function SchemaSource({ meta, onSchema }: Props) {
   const [useLlm, setUseLlm] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [choices, setChoices] = useState<{ message: string; items: TemplateChoice[]; startEmpty: boolean } | null>(null);
 
   async function run(job: () => Promise<void>) {
     setBusy(true);
@@ -73,11 +75,35 @@ export function SchemaSource({ meta, onSchema }: Props) {
           )}
           <p className="hint">Only this description is sent to the model, never your data.</p>
           <button type="button" disabled={busy || !description.trim()} onClick={() => run(async () => {
+            setChoices(null);
             const s = await api.suggest(description, useLlm);
-            onSchema(s.schema, s.source === "llm" ? "suggested by the LLM" : `closest template: ${s.template}`, s.notes);
+            if (s.schema) {
+              onSchema(s.schema, s.source === "llm" ? "suggested by the LLM" : `closest template: ${s.template}`, s.notes);
+              if (s.alternatives.length) setChoices({ message: "Other close templates:", items: s.alternatives, startEmpty: false });
+            } else {
+              setChoices({ message: s.notes[0] ?? "No template fits that description.", items: s.alternatives, startEmpty: true });
+            }
           })}>
             Suggest schema
           </button>
+          {choices && (
+            <div className="choices" role="group" aria-label="template choices">
+              <p className="hint">{choices.message}</p>
+              <div className="row">
+                {choices.items.map((c) => (
+                  <button key={c.name} type="button" title={c.description} disabled={busy}
+                    onClick={() => run(async () => onSchema(await api.template(c.name), `template: ${c.name}`))}>
+                    Use {c.name}
+                  </button>
+                ))}
+                {choices.startEmpty && (
+                  <button type="button" onClick={() => onSchema(emptySchema(), "empty schema", ["Add your tables, columns and relationships below."])}>
+                    Start with an empty schema
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
 

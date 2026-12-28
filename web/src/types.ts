@@ -98,6 +98,7 @@ export interface Validation {
 export type Row = Record<string, string | number | boolean | null>;
 
 export interface GenerateResult {
+  result_id: string;
   settings: { profile: string | null; mode: Mode; format: string; scale: number; manifest: boolean; seed: number };
   tables: { name: string; rows: number; columns: string[]; preview: Row[] }[];
   injected: { cell_changes: number; duplicate_rows: number };
@@ -113,9 +114,24 @@ export interface DriftBatch {
   schema: Record<string, { name: string; type: string }[]>;
 }
 
+export interface TemplateChoice {
+  name: string;
+  description: string;
+}
+
 export interface Suggestion {
-  schema: Schema;
-  source: "llm" | "template";
+  schema: Schema | null; // null when nothing fits: pick from `alternatives` or start empty
+  source: "llm" | "template" | "none";
   template: string | null;
   notes: string[];
+  alternatives: TemplateChoice[];
+}
+
+export interface RowsPage {
+  table: string;
+  offset: number;
+  limit: number;
+  total: number;
+  columns: string[];
+  rows: Row[];
 }

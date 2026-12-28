@@ -11,10 +11,14 @@ function json(data: unknown, status = 200): Response {
 }
 
 const generated: GenerateResult = {
+  result_id: "abc123",
   settings: { profile: null, mode: "mixed", format: "csv", scale: 1, manifest: true, seed: 42 },
   tables: [
-    { name: "patients", rows: 303, columns: ["patient_id", "full_name"], preview: [{ patient_id: "p1", full_name: "Asha" }, { patient_id: "p2", full_name: null }] },
-    { name: "appointments", rows: 909, columns: ["appointment_id"], preview: [{ appointment_id: "a1" }] },
+    {
+      name: "patients", rows: 303, columns: ["patient_id", "full_name"],
+      preview: Array.from({ length: 20 }, (_, i) => ({ patient_id: `p${i + 1}`, full_name: i === 0 ? "Asha" : i === 1 ? null : `Name ${i}` })),
+    },
+    { name: "appointments", rows: 909, columns: ["appointment_id"], preview: Array.from({ length: 20 }, (_, i) => ({ appointment_id: `a${i + 1}` })) },
   ],
   injected: { cell_changes: 12, duplicate_rows: 3 },
   manifest_summary: { patients: { rows_clean: 300, rows_final: 303 } },
@@ -35,7 +39,16 @@ function setup(options: { meta?: Meta; validation?: (body: any) => Validation; f
     if (path === "/api/generate") return json(generated);
     if (path === "/api/schema/yaml") return json({ yaml: "name: hospital\n" });
     if (path === "/api/schema/suggest") {
-      return json({ schema: { ...hospital(), name: "cafe" }, source: "template", template: "hospital", notes: ["Closest template: hospital."] });
+      if (body.description === "xyzzy plugh") {
+        return json({ schema: null, source: "none", template: null, notes: ["no template matches that description."], alternatives: [{ name: "hospital", description: "Hospital with patients and appointments." }, { name: "hr", description: "HR system." }] });
+      }
+      return json({ schema: { ...hospital(), name: "cafe" }, source: "template", template: "hospital", notes: ["Closest template: hospital."], alternatives: [{ name: "hr", description: "HR system." }] });
+    }
+    if (path.startsWith("/api/rows")) {
+      const q = new URL(path, "http://x").searchParams;
+      const offset = Number(q.get("offset")), limit = Number(q.get("limit"));
+      const rows = Array.from({ length: Math.max(0, Math.min(limit, 303 - offset)) }, (_, i) => ({ patient_id: `p${offset + i}`, full_name: `Name ${offset + i}` }));
+      return json({ table: q.get("table"), offset, limit, total: 303, columns: ["patient_id", "full_name"], rows });
     }
     if (path === "/api/download") {
       return new Response("zip", { headers: { "Content-Disposition": 'attachment; filename="hospital_mixed.zip"', "X-Warnings": "" } });
@@ -257,5 +270,66 @@ describe("App", () => {
     const note = screen.getByRole("note");
     expect(note).toHaveTextContent("The LLM is off: the ANTHROPIC_API_KEY environment variable is not set");
     expect(note).toHaveTextContent("restart tdc serve");
+  });
+
+  it("pages through the generated rows", async () => {
+    const calls = setup();
+    const user = userEvent.setup();
+    render(<App />);
+    await loadHospital(user);
+    await screen.findByText("valid");
+    await waitFor(() => expect(screen.getByRole("button", { name: "Generate data" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "Generate data" }));
+    await screen.findByRole("table", { name: "patients preview" });
+    expect(screen.getByText("Rows 0–19 of 303")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("rows per page"), "50");
+    await screen.findByText("Rows 0–49 of 303");
+    await user.click(screen.getByRole("button", { name: "Next page" }));
+    await screen.findByText("Rows 50–99 of 303");
+    expect(screen.getByText("p50")).toBeInTheDocument();
+    const fetched = calls.filter((c) => c.path.startsWith("/api/rows")).map((c) => c.path);
+    expect(fetched[fetched.length - 1]).toContain("result_id=abc123");
+    expect(fetched[fetched.length - 1]).toContain("offset=50");
+  });
+
+  it("offers the nearest templates when the description matches nothing, and an empty start", async () => {
+    setup();
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText(/Pick a template/);
+    await user.click(screen.getByRole("tab", { name: "Describe" }));
+    await user.type(screen.getByLabelText("Describe the business"), "xyzzy plugh");
+    await user.click(screen.getByRole("button", { name: "Suggest schema" }));
+    expect(await screen.findByText("no template matches that description.")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument(); // not an error
+    expect(screen.getByRole("button", { name: "Use hr" })).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Use hospital" }));
+    expect(await screen.findByText("Schema: hospital")).toBeInTheDocument();
+  });
+
+  it("can start from an empty schema", async () => {
+    setup();
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText(/Pick a template/);
+    await user.click(screen.getByRole("tab", { name: "Describe" }));
+    await user.type(screen.getByLabelText("Describe the business"), "xyzzy plugh");
+    await user.click(screen.getByRole("button", { name: "Suggest schema" }));
+    await user.click(await screen.findByRole("button", { name: "Start with an empty schema" }));
+    expect(await screen.findByText("Schema: my_schema")).toBeInTheDocument();
+    expect(card("new_table").getByText("(100 rows, 1 columns)")).toBeInTheDocument();
+  });
+
+  it("shows other close templates next to a suggestion", async () => {
+    setup();
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText(/Pick a template/);
+    await user.click(screen.getByRole("tab", { name: "Describe" }));
+    await user.type(screen.getByLabelText("Describe the business"), "a small cafe");
+    await user.click(screen.getByRole("button", { name: "Suggest schema" }));
+    expect(await screen.findByText("Other close templates:")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Use hr" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start with an empty schema" })).not.toBeInTheDocument();
   });
 });

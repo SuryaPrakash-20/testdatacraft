@@ -3,6 +3,7 @@ import type {
   FieldError,
   GenerateResult,
   Meta,
+  RowsPage,
   Schema,
   Settings,
   Suggestion,
@@ -99,6 +100,10 @@ export const api = {
     if (!res.ok) return fail(res);
     return (await res.json()) as { schema: Schema; summary: string[] };
   },
+  rows: (resultId: string, table: string, offset: number, limit: number) =>
+    get<RowsPage>(
+      `/api/rows?${new URLSearchParams({ result_id: resultId, table, offset: String(offset), limit: String(limit) })}`,
+    ),
   generate: (schema: Schema, settings: Settings) =>
     post<GenerateResult>("/api/generate", generateBody(schema, settings)),
   download: (schema: Schema, settings: Settings) =>

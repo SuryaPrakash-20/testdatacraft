@@ -66,6 +66,8 @@ export function updateRelationship(
   return { ...s, relationships: s.relationships.map((r, i) => (i === index ? { ...r, ...patch } : r)) };
 }
 
+export const emptySchema = (): Schema => addTable({ name: "my_schema", description: "", tables: [], relationships: [] });
+
 export function addTable(s: Schema): Schema {
   const name = uniqueName(s.tables.map((t) => t.name), "new_table");
   const key: Column = { name: `${name}_id`, type: "uuid", generator: null, params: {}, primary_key: true };
