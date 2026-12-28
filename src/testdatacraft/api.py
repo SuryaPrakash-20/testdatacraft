@@ -6,12 +6,16 @@ request always gives the same data. There is no login, so keep it on localhost.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import threading
+from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Literal
 
 import yaml
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
@@ -74,6 +78,45 @@ class SuggestBody(BaseModel):
 # ---------------------------------------------------------------- helpers
 
 
+class ResultCache:
+    """The last few generated results, so the browser can page through rows without
+    regenerating. Bounded by total rows; the least recently used result goes first."""
+
+    def __init__(self, max_rows: int = 1_500_000) -> None:
+        self.max_rows = max_rows
+        self._items: OrderedDict[str, service.GenerationResult] = OrderedDict()
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _size(result: service.GenerationResult) -> int:
+        return sum(t.n_rows for t in result.data.values())
+
+    def get(self, key: str) -> service.GenerationResult | None:
+        with self._lock:
+            result = self._items.get(key)
+            if result is not None:
+                self._items.move_to_end(key)
+            return result
+
+    def put(self, key: str, result: service.GenerationResult) -> None:
+        with self._lock:
+            self._items[key] = result
+            self._items.move_to_end(key)
+            while len(self._items) > 1 and self._total() > self.max_rows:
+                self._items.popitem(last=False)
+
+    def _total(self) -> int:
+        return sum(self._size(r) for r in self._items.values())
+
+
+def result_key(body: GenerateBody) -> str:
+    """Same schema + settings that decide the data -> same key (output format does not)."""
+    payload = json.dumps(
+        [body.spec, body.profile, body.mode, body.scale, body.seed], sort_keys=True, default=str
+    )
+    return hashlib.sha256(payload.encode()).hexdigest()[:24]
+
+
 def _label(raw: dict[str, Any], loc: tuple[Any, ...]) -> dict[str, Any]:
     """Translate a pydantic error location like tables.1.columns.2.null_pct into names."""
     table = column = field = relationship = None
@@ -121,6 +164,10 @@ def parse_schema(raw: dict[str, Any]) -> SchemaSpec:
         raise HTTPException(422, detail={"errors": friendly_errors(raw, exc)}) from None
 
 
+def _template_choices(names: list[str]) -> list[dict[str, str]]:
+    return [{"name": n, "description": templates.load_template(n).description} for n in names]
+
+
 def _rows(table: GeneratedTable, n: int) -> list[dict[str, Any]]:
     cols = service.display_columns(table, n)
     names = list(cols)
@@ -143,17 +190,23 @@ def _options(body: GenerateBody) -> ExportOptions:
     )
 
 
-def _run(body: GenerateBody) -> tuple[service.GenerationResult, SchemaSpec]:
+def _run(
+    body: GenerateBody, cache: ResultCache
+) -> tuple[service.GenerationResult, SchemaSpec, str]:
     schema = parse_schema(body.spec)
     scale = body.scale
     if scale is None and body.profile in PROFILES:
         scale = PROFILES[body.profile].scale
     _check_size(schema, scale)
-    result = service.run_generation(
-        schema, profile=body.profile, mode=body.mode, fmt=body.format, scale=body.scale,
-        manifest=body.manifest, seed=body.seed,
-    )
-    return result, schema
+    key = result_key(body)
+    result = cache.get(key)
+    if result is None:
+        result = service.run_generation(
+            schema, profile=body.profile, mode=body.mode, fmt=body.format, scale=body.scale,
+            manifest=body.manifest, seed=body.seed,
+        )
+        cache.put(key, result)
+    return result, schema, key
 
 
 def _zip_response(payload: bytes, filename: str, warnings: list[str]) -> Response:
@@ -170,7 +223,8 @@ def _zip_response(payload: bytes, filename: str, warnings: list[str]) -> Respons
 # ---------------------------------------------------------------- app
 
 
-def create_app(web_dir: Path | None = None) -> FastAPI:
+def create_app(web_dir: Path | None = None, cache_rows: int = 1_500_000) -> FastAPI:
+    cache = ResultCache(cache_rows)
     app = FastAPI(title="TestDataCraft API", version=__version__)
     app.add_middleware(
         CORSMiddleware,
@@ -256,19 +310,28 @@ def create_app(web_dir: Path | None = None) -> FastAPI:
 
     @app.post("/api/schema/suggest")
     def suggest(body: SuggestBody) -> dict[str, Any]:
-        result = llm.suggest(body.description, use_llm=body.use_llm)
+        try:
+            result = llm.suggest(body.description, use_llm=body.use_llm)
+        except llm.NoTemplateMatch as exc:
+            return {
+                "schema": None, "source": "none", "template": None,
+                "notes": [str(exc), f"LLM status: {llm.llm_status()['reason'] or 'available'}"],
+                "alternatives": _template_choices(exc.alternatives),
+            }
         return {
             "schema": result.schema.model_dump(mode="json"),
             "source": result.source,
             "template": result.template,
             "notes": result.notes,
+            "alternatives": _template_choices(result.alternatives),
         }
 
     @app.post("/api/generate")
     def generate(body: GenerateBody) -> dict[str, Any]:
-        result, _ = _run(body)
+        result, _, key = _run(body, cache)
         manifest = result.manifest
         return {
+            "result_id": key,
             "settings": {
                 "profile": result.settings.profile, "mode": result.settings.mode,
                 "format": result.settings.fmt, "scale": result.settings.scale,
@@ -294,9 +357,30 @@ def create_app(web_dir: Path | None = None) -> FastAPI:
             "events_truncated": len(manifest.events) > MAX_EVENTS,
         }
 
+    @app.get("/api/rows")
+    def rows(
+        result_id: str,
+        table: str,
+        offset: int = Query(0, ge=0),
+        limit: int = Query(20, ge=1, le=500),
+    ) -> dict[str, Any]:
+        result = cache.get(result_id)
+        if result is None:
+            raise HTTPException(404, detail="that result is no longer available, generate again")
+        if table not in result.data:
+            raise HTTPException(400, detail=f"unknown table '{table}'")
+        data = result.data[table]
+        sliced = GeneratedTable(
+            table, {name: values[offset : offset + limit] for name, values in data.columns.items()}
+        )
+        return {
+            "table": table, "offset": offset, "limit": limit, "total": data.n_rows,
+            "columns": list(data.columns), "rows": _rows(sliced, limit),
+        }
+
     @app.post("/api/download")
     def download(body: GenerateBody) -> Response:
-        result, schema = _run(body)
+        result, schema, _ = _run(body, cache)
         payload, warnings = service.build_zip(result, result.settings.fmt, _options(body))
         return _zip_response(payload, f"{schema.name}_{result.settings.mode}.zip", warnings)
 

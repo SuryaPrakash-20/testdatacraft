@@ -10,6 +10,7 @@ Only the description text is sent to the model. No data and no sample files are 
 
 from __future__ import annotations
 
+import difflib
 import json
 import os
 import re
@@ -71,6 +72,7 @@ class Suggestion:
     source: str  # "llm" or "template"
     notes: list[str] = field(default_factory=list)
     template: str | None = None
+    alternatives: list[str] = field(default_factory=list)
 
 
 def llm_status() -> dict[str, Any]:
@@ -252,35 +254,68 @@ def suggest_schema(
 
 
 KEYWORDS: dict[str, list[str]] = {
-    "ecommerce": ["ecommerce", "e-commerce", "online store", "shop", "store", "retail", "cart",
-                  "product", "clothing", "fashion", "marketplace", "grocery"],
-    "food_delivery": ["food delivery", "food", "restaurant", "cafe", "swiggy", "zomato",
-                      "kitchen", "biryani", "meal", "dish"],
-    "hospital": ["hospital", "clinic", "patient", "doctor", "medical", "health", "pharmacy",
-                 "appointment", "diagnostic"],
+    "ecommerce": ["ecommerce", "e-commerce", "online store", "online shop", "shop", "store",
+                  "retail", "cart", "product", "clothing", "fashion", "marketplace", "grocery",
+                  "boutique", "flipkart", "amazon", "shopify", "merchant", "catalog", "inventory"],
+    "food_delivery": ["food delivery", "food", "restaurant", "cafe", "swiggy", "zomato", "kitchen",
+                      "biryani", "meal", "dish", "menu", "takeaway", "canteen"],
+    "hospital": ["hospital", "clinic", "patient", "doctor", "medical", "health", "healthcare",
+                 "pharmacy", "appointment", "diagnostic", "nurse", "lab", "dental"],
     "banking": ["bank", "loan", "fintech", "upi", "wallet", "credit", "savings", "payments",
-                "transaction"],
+                "transaction", "account", "insurance", "finance", "lending", "mortgage"],
     "hr": ["hr", "human resources", "employee", "payroll", "attendance", "staff", "hiring",
-           "workforce"],
-    "education": ["school", "college", "university", "student", "course", "education",
-                  "learning", "tuition", "exam", "class"],
-    "logistics": ["logistics", "shipment", "warehouse", "courier", "fleet", "supply chain",
-                  "cargo", "transport", "tracking", "freight"],
+           "workforce", "recruitment", "leave", "salary"],
+    "education": ["school", "college", "university", "student", "course", "education", "learning",
+                  "tuition", "exam", "class", "academy", "institute", "teacher", "lms"],
+    "logistics": ["logistics", "shipment", "warehouse", "courier", "fleet", "supply chain", "cargo",
+                  "transport", "tracking", "freight", "truck", "parcel", "dispatch"],
 }
 
 
-def suggest_template(description: str) -> str | None:
-    """Closest built-in template by keyword score, or None when nothing matches."""
-    text = description.lower()
-    best, best_score = None, 0
+class NoTemplateMatch(ValueError):
+    """Nothing in the template library fits the description. Carries the templates to pick from."""
+
+    def __init__(self, message: str, alternatives: list[str]) -> None:
+        super().__init__(message)
+        self.alternatives = alternatives
+
+
+def _stem(word: str) -> str:
+    for suffix in ("ies", "es", "s"):
+        if word.endswith(suffix) and len(word) - len(suffix) >= 3:
+            return word[: -len(suffix)] + ("y" if suffix == "ies" else "")
+    return word
+
+
+def _tokens(text: str) -> list[str]:
+    return [_stem(w) for w in re.findall(r"[a-z0-9]+", text.lower())]
+
+
+def rank_templates(description: str) -> list[tuple[str, int]]:
+    """Templates that fit the description, best first, as (name, score). Matching ignores plurals
+    and tolerates small typos (hospitel -> hospital); a phrase counts double a single word."""
+    tokens = _tokens(description)
+    joined = " " + " ".join(tokens) + " "
+    ranked = []
     for name in templates.available():
         score = 0
         for word in KEYWORDS.get(name, []) + [name.replace("_", " ")]:
-            if re.search(rf"(?<![a-z]){re.escape(word)}", text):
-                score += 2 if " " in word else 1
-        if score > best_score:
-            best, best_score = name, score
-    return best
+            stems = _tokens(word)
+            if len(stems) > 1:
+                score += 2 * (" " + " ".join(stems) + " " in joined)
+            elif stems[0] in tokens:
+                score += 1
+            elif len(stems[0]) >= 5 and difflib.get_close_matches(stems[0], tokens, 1, 0.84):
+                score += 1
+        if score:
+            ranked.append((name, score))
+    return sorted(ranked, key=lambda item: -item[1])
+
+
+def suggest_template(description: str) -> str | None:
+    """Closest built-in template, or None when nothing matches."""
+    ranked = rank_templates(description)
+    return ranked[0][0] if ranked else None
 
 
 def suggest(
@@ -304,11 +339,16 @@ def suggest(
         notes.append(
             f"No LLM configured: {llm_status()['reason']}. Showing the closest template instead."
         )
-    name = suggest_template(description)
-    if name is None:
-        raise ValueError(
-            "no template matches that description. Try more specific words "
-            f"({', '.join(templates.available())}) or configure an LLM."
+    ranked = rank_templates(description)
+    if not ranked:
+        raise NoTemplateMatch(
+            "no template matches that description. Pick the nearest template, start from an "
+            f"empty schema, or configure an LLM (templates: {', '.join(templates.available())}).",
+            templates.available(),
         )
+    name = ranked[0][0]
     notes.append(f"Closest template: {name}.")
-    return Suggestion(templates.load_template(name), "template", notes, template=name)
+    return Suggestion(
+        templates.load_template(name), "template", notes, template=name,
+        alternatives=[n for n, _ in ranked[1:4]],
+    )
