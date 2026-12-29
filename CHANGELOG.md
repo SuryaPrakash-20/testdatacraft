@@ -18,6 +18,9 @@
   the manifest
 - Schema suggestion is never a dead end: template matching handles plurals and typos and ranks
   the closest templates; with no match the app offers the templates and an empty schema
+- `tdc llm-check` and a **Test LLM connection** button: check the package, the key (never printed)
+  and the connection. Placeholder, cut-off or quoted keys are detected, and API errors (401,
+  no credit, wrong model, rate limit, network) say what to do
 - Removed: the Streamlit app and `tdc ui`. The web app is now React on FastAPI only
 
 ## 0.1.0

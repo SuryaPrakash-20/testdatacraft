@@ -331,3 +331,37 @@ def test_serve_command(monkeypatch):
     monkeypatch.setattr(cli, "find_spec", lambda name: None)
     missing = runner.invoke(app, ["serve"])
     assert missing.exit_code == 1 and "FastAPI" in missing.output
+
+
+def test_llm_check_explains_a_missing_setup(monkeypatch):
+    import testdatacraft.cli as cli
+    from testdatacraft import llm
+
+    monkeypatch.setattr(cli, "find_spec", lambda name: object())
+    monkeypatch.setattr(llm, "find_spec", lambda name: object())
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    result = runner.invoke(app, ["llm-check"])
+    assert result.exit_code == 1
+    assert "ANTHROPIC_API_KEY : NOT set" in result.output and "problem" in result.output
+
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-...")
+    bad = runner.invoke(app, ["llm-check"])
+    assert bad.exit_code == 1 and "placeholder" in bad.output
+
+
+def test_llm_check_never_prints_the_key(monkeypatch):
+    import testdatacraft.cli as cli
+    from testdatacraft import llm
+
+    key = "sk-ant-api03-" + "SECRETSECRET" * 5
+    monkeypatch.setattr(cli, "find_spec", lambda name: object())
+    monkeypatch.setattr(llm, "find_spec", lambda name: object())
+    monkeypatch.setenv("ANTHROPIC_API_KEY", f'"{key}"')
+    result = runner.invoke(app, ["llm-check", "--no-ping"])
+    assert result.exit_code == 0, result.output
+    assert "SECRET" not in result.output and f"{len(key)} characters" in result.output
+    monkeypatch.setattr(llm, "check_connection", lambda: (True, "The API key works (m)."))
+    assert "works" in runner.invoke(app, ["llm-check"]).output
+    monkeypatch.setattr(llm, "check_connection", lambda: (False, "The API key was rejected (401)"))
+    rejected = runner.invoke(app, ["llm-check"])
+    assert rejected.exit_code == 1 and "rejected" in rejected.output

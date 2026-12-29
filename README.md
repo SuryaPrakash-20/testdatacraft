@@ -71,6 +71,7 @@ tdc validate my_schema.yaml                            # check a schema without 
 tdc drift banking --batches 4                          # schema drift batches
 tdc infer customers.csv orders.csv -o schema.yaml      # guess a schema from samples
 tdc suggest "online clothing store in Chennai"         # schema from a description (LLM or template)
+tdc llm-check                                         # test the LLM setup and API key
 tdc init hospital -o hospital.yaml                     # copy a template to edit
 tdc profiles                                           # list purpose profiles
 tdc serve                                              # REST API + React web app
@@ -156,6 +157,20 @@ tdc serve
 
 Use `setx ANTHROPIC_API_KEY "sk-ant-..."` instead to keep it for new terminals. API usage is
 billed separately from a Claude chat subscription.
+
+Run `tdc llm-check` (or press **Test LLM connection** in the web app) to test the setup; it never
+prints the key. If you see **401 invalid
+x-api-key** the key reached Anthropic but was rejected. The usual causes:
+
+- the placeholder (`sk-ant-...`) was pasted instead of a real key, or the key was cut short
+- a key from the wrong place: it must be an API key from console.anthropic.com (a Claude chat
+  subscription has no API key)
+- the key was deleted or revoked: create a new one
+- the variable was set in a different window than the one running `tdc serve`, or the server was
+  not restarted after setting it
+
+Quote marks and spaces around the key are ignored. A key without credit gives a different
+error (add credit under Plans and Billing).
 
 ### Web app (React and FastAPI)
 

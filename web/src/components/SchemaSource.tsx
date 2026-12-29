@@ -17,6 +17,7 @@ export function SchemaSource({ meta, onSchema }: Props) {
   const [useLlm, setUseLlm] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [llmTest, setLlmTest] = useState<{ ok: boolean; message: string } | null>(null);
   const [choices, setChoices] = useState<{ message: string; items: TemplateChoice[]; startEmpty: boolean } | null>(null);
 
   async function run(job: () => Promise<void>) {
@@ -74,6 +75,14 @@ export function SchemaSource({ meta, onSchema }: Props) {
             </p>
           )}
           <p className="hint">Only this description is sent to the model, never your data.</p>
+          <div className="row">
+            <button type="button" disabled={busy} onClick={() => run(async () => setLlmTest(await api.llmCheck()))}>
+              Test LLM connection
+            </button>
+          </div>
+          {llmTest && (
+            <p role="status" className={llmTest.ok ? "hint" : "error"}>{llmTest.message}</p>
+          )}
           <button type="button" disabled={busy || !description.trim()} onClick={() => run(async () => {
             setChoices(null);
             const s = await api.suggest(description, useLlm);

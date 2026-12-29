@@ -269,7 +269,7 @@ def test_meta_explains_why_the_llm_is_unavailable(monkeypatch):
     monkeypatch.setattr(llm, "find_spec", lambda name: object())
     status = client.get("/api/meta").json()["llm"]
     assert status["available"] is False and "ANTHROPIC_API_KEY" in status["reason"]
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-api03-" + "x" * 60)
     assert client.get("/api/meta").json()["llm"] == {
         "available": True, "model": llm.DEFAULT_MODEL, "reason": None
     }
@@ -368,3 +368,26 @@ def test_old_results_are_dropped_when_the_row_budget_is_used():
     second = small.post("/api/generate", json=generate_request(seed=2)).json()["result_id"]
     assert small.get("/api/rows", params={"result_id": second, "table": "patients"}).status_code == 200
     assert small.get("/api/rows", params={"result_id": first, "table": "patients"}).status_code == 404
+
+
+def test_llm_check_endpoint(monkeypatch):
+    monkeypatch.setattr(llm, "check_connection", lambda: (False, "The API key was rejected (401)"))
+    assert client.post("/api/llm/check").json() == {"ok": False, "message": "The API key was rejected (401)"}
+    monkeypatch.setattr(llm, "check_connection", lambda: (True, "The API key works (m)."))
+    assert client.post("/api/llm/check").json()["ok"] is True
+
+
+def test_a_rejected_key_gives_a_helpful_suggestion_note(monkeypatch):
+    class Rejecting:
+        class messages:
+            @staticmethod
+            def create(**kwargs):
+                err = Exception("invalid x-api-key")
+                err.status_code = 401
+                raise err
+
+    monkeypatch.setattr(llm, "llm_available", lambda: True)
+    monkeypatch.setattr(llm, "_default_client", lambda: Rejecting())
+    body = client.post("/api/schema/suggest", json={"description": "a private clinic"}).json()
+    assert body["source"] == "template"
+    assert any("rejected (401)" in n and "console.anthropic.com" in n for n in body["notes"])

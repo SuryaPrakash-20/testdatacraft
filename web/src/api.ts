@@ -91,6 +91,7 @@ export const api = {
   check: (schema: Schema) => post<Validation>("/api/schema/check", { schema }),
   toYaml: (schema: Schema) => post<{ yaml: string }>("/api/schema/yaml", { schema }),
   fromYaml: (yaml: string) => post<Schema>("/api/schema/from-yaml", { yaml }),
+  llmCheck: () => post<{ ok: boolean; message: string }>("/api/llm/check", {}),
   suggest: (description: string, useLlm: boolean) =>
     post<Suggestion>("/api/schema/suggest", { description, use_llm: useLlm }),
   async infer(files: File[]): Promise<{ schema: Schema; summary: string[] }> {

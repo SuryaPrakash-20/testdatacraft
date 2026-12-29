@@ -37,6 +37,7 @@ function setup(options: { meta?: Meta; validation?: (body: any) => Validation; f
     if (path === "/api/templates/hospital") return json(hospital());
     if (path === "/api/schema/check") return json(validation(body));
     if (path === "/api/generate") return json(generated);
+    if (path === "/api/llm/check") return json({ ok: false, message: "The API key was rejected (401): it is invalid, revoked or copied wrongly." });
     if (path === "/api/schema/yaml") return json({ yaml: "name: hospital\n" });
     if (path === "/api/schema/suggest") {
       if (body.description === "xyzzy plugh") {
@@ -331,5 +332,15 @@ describe("App", () => {
     expect(await screen.findByText("Other close templates:")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Use hr" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Start with an empty schema" })).not.toBeInTheDocument();
+  });
+
+  it("tests the LLM connection and shows what is wrong", async () => {
+    setup();
+    const user = userEvent.setup();
+    render(<App />);
+    await screen.findByText(/Pick a template/);
+    await user.click(screen.getByRole("tab", { name: "Describe" }));
+    await user.click(screen.getByRole("button", { name: "Test LLM connection" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("The API key was rejected (401)");
   });
 });

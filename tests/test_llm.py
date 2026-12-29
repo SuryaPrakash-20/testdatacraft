@@ -45,6 +45,7 @@ def schema_dict(**overrides):
 
 
 GOOD = json.dumps(schema_dict())
+REAL_LOOKING_KEY = "sk-ant-api03-" + "x" * 60
 
 
 class StubClient:
@@ -242,7 +243,7 @@ def test_llm_status_names_what_is_missing(monkeypatch):
     assert status["available"] is False and "anthropic package" in status["reason"]
     monkeypatch.setattr(llm, "find_spec", lambda name: object())
     assert "ANTHROPIC_API_KEY" in llm.llm_status()["reason"]
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test")
+    monkeypatch.setenv("ANTHROPIC_API_KEY", REAL_LOOKING_KEY)
     assert llm.llm_status() == {"available": True, "model": llm.DEFAULT_MODEL, "reason": None}
     monkeypatch.setenv("TDC_LLM_MODEL", "other")
     assert llm.llm_status()["model"] == "other"
@@ -292,3 +293,91 @@ def test_suggestion_lists_the_other_close_templates():
     )
     assert result.template not in result.alternatives and result.alternatives
     assert {result.template, *result.alternatives} >= {"hospital", "ecommerce"}
+
+
+@pytest.mark.parametrize(
+    "raw,cleaned",
+    [
+        ("sk-ant-abc", "sk-ant-abc"),
+        ('"sk-ant-abc"', "sk-ant-abc"),          # cmd: set KEY="..." keeps the quotes
+        ("'sk-ant-abc'", "sk-ant-abc"),
+        ("  sk-ant-abc \n", "sk-ant-abc"),
+        ('" sk-ant-abc "', "sk-ant-abc"),
+        ("", ""),
+        (None, ""),
+    ],
+)
+def test_clean_api_key(raw, cleaned):
+    assert llm.clean_api_key(raw) == cleaned
+
+
+@pytest.mark.parametrize(
+    "key,expected",
+    [
+        ("", "is empty"),
+        ("sk-ant-...", "placeholder"),
+        ("sk-ant-unga-real-key", "placeholder"),
+        ("<your key>", "placeholder"),
+        ("sk-ant-api03-" + "x" * 30 + " " + "y" * 30, "spaces"),
+        ("abcdefgh" * 8, "does not start with sk-ant-"),
+        ("sk-ant-api03-short", "too short"),
+        (REAL_LOOKING_KEY, None),
+    ],
+)
+def test_key_problem(key, expected):
+    problem = llm.key_problem(key)
+    assert (problem is None) if expected is None else (expected in problem)
+
+
+def test_quotes_around_the_key_are_forgiven(monkeypatch):
+    monkeypatch.setattr(llm, "find_spec", lambda name: object())
+    monkeypatch.setenv("ANTHROPIC_API_KEY", f'"{REAL_LOOKING_KEY}"')
+    assert llm.llm_status()["available"] is True
+
+
+def test_a_placeholder_key_is_reported_before_any_call(monkeypatch):
+    monkeypatch.setattr(llm, "find_spec", lambda name: object())
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-...")
+    status = llm.llm_status()
+    assert status["available"] is False and "placeholder" in status["reason"]
+    with pytest.raises(llm.LLMUnavailableError, match="placeholder"):
+        llm._default_client()
+
+
+class HttpError(Exception):
+    def __init__(self, status_code, text):
+        super().__init__(text)
+        self.status_code = status_code
+
+
+@pytest.mark.parametrize(
+    "exc,expected",
+    [
+        (HttpError(401, "invalid x-api-key"), "API key was rejected (401)"),
+        (HttpError(400, "Your credit balance is too low"), "no credit"),
+        (HttpError(403, "forbidden"), "not allowed"),
+        (HttpError(404, "model: nope"), "TDC_LLM_MODEL"),
+        (HttpError(429, "slow down"), "Rate limit"),
+        (type("APIConnectionError", (Exception,), {})("boom"), "Could not reach"),
+        (RuntimeError("something else"), "the LLM call failed: something else"),
+    ],
+)
+def test_errors_say_what_to_do(exc, expected):
+    message = llm.explain_error(exc)
+    assert expected in message
+    assert str(exc) in message  # the original text is kept for debugging
+
+
+def test_check_connection_reports_success_and_failure():
+    ok, message = llm.check_connection(client=StubClient("OK"), model="m")
+    assert ok and "works" in message
+    bad = StubClient(HttpError(401, "invalid x-api-key"))
+    ok, message = llm.check_connection(client=bad, model="m")
+    assert not ok and "rejected (401)" in message
+    assert bad.calls[0]["max_tokens"] == 16  # a tiny request
+
+
+def test_check_connection_without_setup(monkeypatch):
+    monkeypatch.setattr(llm, "find_spec", lambda name: None)
+    ok, message = llm.check_connection()
+    assert not ok and "anthropic package" in message
