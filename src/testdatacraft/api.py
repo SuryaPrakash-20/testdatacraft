@@ -308,6 +308,11 @@ def create_app(web_dir: Path | None = None, cache_rows: int = 1_500_000) -> Fast
         schema = service.infer_from_uploads(uploads)
         return {"schema": schema.model_dump(mode="json"), "summary": describe_schema(schema)}
 
+    @app.post("/api/llm/check")
+    def llm_check() -> dict[str, Any]:
+        ok, message = llm.check_connection()
+        return {"ok": ok, "message": message}
+
     @app.post("/api/schema/suggest")
     def suggest(body: SuggestBody) -> dict[str, Any]:
         try:

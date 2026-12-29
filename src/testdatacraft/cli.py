@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from enum import Enum
 from importlib.util import find_spec
 from pathlib import Path
@@ -366,3 +367,29 @@ def serve(
 
     typer.echo(f"API on http://{host}:{port}/api/health   (Ctrl+C to stop)")
     uvicorn.run("testdatacraft.api:app", host=host, port=port)
+
+
+@app.command("llm-check")
+def llm_check(
+    ping: Annotated[
+        bool, typer.Option("--ping/--no-ping", help="Send one tiny request to test the key.")
+    ] = True,
+) -> None:
+    """Check the LLM setup (package, API key, connection) without printing the key."""
+    status = llm.llm_status()
+    key = llm.clean_api_key(os.environ.get("ANTHROPIC_API_KEY"))
+    sdk = "installed" if find_spec("anthropic") else "NOT installed (pip install anthropic)"
+    shown = f"set, {len(key)} characters, starts with {key[:10]!r}" if key else "NOT set"
+    typer.echo(f"anthropic package : {sdk}")
+    typer.echo(f"ANTHROPIC_API_KEY : {shown}")
+    typer.echo(f"model             : {status['model']}")
+    if not status["available"]:
+        typer.echo(f"problem           : {status['reason']}", err=True)
+        raise typer.Exit(code=1)
+    if not ping:
+        typer.echo("The setup looks right. Run without --no-ping to test the key.")
+        return
+    ok, message = llm.check_connection()
+    typer.echo(message, err=not ok)
+    if not ok:
+        raise typer.Exit(code=1)

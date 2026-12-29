@@ -75,13 +75,42 @@ class Suggestion:
     alternatives: list[str] = field(default_factory=list)
 
 
+PLACEHOLDERS = ("...", "your", "unga", "paste", "real-key", "<", ">")
+
+
+def clean_api_key(raw: str | None) -> str:
+    """The key without the spaces and quote marks that creep in when it is set in a shell."""
+    key = (raw or "").strip()
+    while len(key) >= 2 and key[0] == key[-1] and key[0] in "\"'":
+        key = key[1:-1].strip()
+    return key
+
+
+def key_problem(key: str) -> str | None:
+    """What is obviously wrong with a key, without sending it anywhere."""
+    if not key:
+        return "is empty"
+    if any(p in key.lower() for p in PLACEHOLDERS):
+        return "still contains placeholder text from the instructions: put your real key there"
+    if any(ch.isspace() for ch in key):
+        return "contains spaces or line breaks"
+    if not key.startswith("sk-ant-"):
+        return "does not start with sk-ant-: copy the full key from console.anthropic.com"
+    if len(key) < 40:
+        return "is too short, it looks cut off"
+    return None
+
+
 def llm_status() -> dict[str, Any]:
     """Whether the LLM can be used, and if not, exactly what is missing."""
     reason = None
+    key = clean_api_key(os.environ.get("ANTHROPIC_API_KEY"))
     if find_spec("anthropic") is None:
         reason = "the anthropic package is not installed"
-    elif not os.environ.get("ANTHROPIC_API_KEY"):
+    elif not key:
         reason = "the ANTHROPIC_API_KEY environment variable is not set"
+    elif problem := key_problem(key):
+        reason = f"the ANTHROPIC_API_KEY {problem}"
     return {
         "available": reason is None,
         "model": os.environ.get("TDC_LLM_MODEL", DEFAULT_MODEL),
@@ -202,23 +231,72 @@ def _default_client() -> Any:
             'the anthropic package is not installed (python -m pip install anthropic, '
             'or pip install -e ".[llm]")'
         )
-    if not os.environ.get("ANTHROPIC_API_KEY"):
+    key = clean_api_key(os.environ.get("ANTHROPIC_API_KEY"))
+    if not key:
         raise LLMUnavailableError("set the ANTHROPIC_API_KEY environment variable to use the LLM")
+    if problem := key_problem(key):
+        raise LLMUnavailableError(f"the ANTHROPIC_API_KEY {problem}")
     import anthropic
 
-    return anthropic.Anthropic()
+    return anthropic.Anthropic(api_key=key)
 
 
-def _complete(client: Any, model: str, system: str, messages: list[dict[str, str]]) -> str:
+def explain_error(exc: Exception) -> str:
+    """Turn an SDK error into what the user should do about it."""
+    status = getattr(exc, "status_code", None)
+    text = str(exc)
+    low = text.lower()
+    kind = type(exc).__name__.lower()
+    hint = None
+    if status == 401 or "authentication_error" in low:
+        hint = (
+            "The API key was rejected (401): it is invalid, revoked or copied wrongly. Create a "
+            "new key at console.anthropic.com, set ANTHROPIC_API_KEY to the full key (no quotes) "
+            "in the same window that starts tdc serve, and restart it. Run tdc llm-check to test"
+        )
+    elif "credit balance" in low:
+        hint = (
+            "The Anthropic account has no credit. Add some under Plans and Billing at "
+            "console.anthropic.com"
+        )
+    elif status == 403 or "permission_error" in low:
+        hint = "This key is not allowed to use that model or API (403)"
+    elif status == 404 or "not_found" in low:
+        hint = "The model was not found. Set TDC_LLM_MODEL to a model your account can use"
+    elif status == 429 or "rate_limit" in low:
+        hint = "Rate limit reached. Wait a minute and try again"
+    elif "connection" in kind or "timeout" in kind:
+        hint = "Could not reach api.anthropic.com. Check the internet connection or proxy"
+    return f"{hint} ({text})" if hint else f"the LLM call failed: {text}"
+
+
+def _complete(
+    client: Any, model: str, system: str, messages: list[dict[str, str]], max_tokens: int = 4096
+) -> str:
     try:
         response = client.messages.create(
-            model=model, max_tokens=4096, system=system, messages=messages
+            model=model, max_tokens=max_tokens, system=system, messages=messages
         )
     except Exception as exc:
-        raise LLMUnavailableError(f"the LLM call failed: {exc}") from exc
+        raise LLMUnavailableError(explain_error(exc)) from exc
     return "".join(
         block.text for block in response.content if getattr(block, "type", "") == "text"
     )
+
+
+def check_connection(client: Any = None, model: str | None = None) -> tuple[bool, str]:
+    """Send one tiny request to find out whether the key works (a fraction of a cent)."""
+    status = llm_status()
+    if client is None and not status["available"]:
+        return False, f"The LLM is off: {status['reason']}."
+    model = model or str(status["model"])
+    try:
+        client = client or _default_client()
+        ask = [{"role": "user", "content": "Reply with the single word OK."}]
+        _complete(client, model, "", ask, 16)
+    except LLMError as exc:
+        return False, str(exc)
+    return True, f"The API key works ({model})."
 
 
 def suggest_schema(
